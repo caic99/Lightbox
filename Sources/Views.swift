@@ -138,6 +138,16 @@ struct ContentView: View {
             Button { state.toggleInfo() } label: { Label("Info", systemImage: "info.circle") }
                 .help(L("Show or hide info (⌘I)"))
                 .disabled(state.inspected == nil)
+            // 多选模式开关，放在「信息」右边。勾形：空心 = 进入多选模式，实心 = 完成（退出，保留选中）
+            Button { withAnimation(.easeOut(duration: 0.15)) { state.selectMode.toggle() } } label: {
+                Label(state.selectMode ? "Done" : "Select",
+                      systemImage: state.selectMode ? "checkmark.circle.fill" : "checkmark.circle")
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .help(state.selectMode ? L("Done") : L("Select multiple items"))
+            Button { state.export(state.selectedItems) } label: { Label("Export…", systemImage: "square.and.arrow.down.on.square") }
+                .help(L("Export the selected items to a folder"))
+                .disabled(state.selection.isEmpty || state.exporting != nil)
             Button { state.share(state.selectedItems) } label: { Label("Share", systemImage: "square.and.arrow.up") }
                 .help(L("Share the selected items"))
                 .disabled(state.selection.isEmpty || state.busy)
@@ -189,6 +199,9 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             Button { state.toggleInfo() } label: { Label("Info", systemImage: "info.circle") }
                 .help(L("Show or hide info (⌘I)"))
+            Button { state.export([item]) } label: { Label("Export…", systemImage: "square.and.arrow.down.on.square") }
+                .help(L("Export…"))
+                .disabled(state.exporting != nil)
             Button { state.share([item]) } label: { Label("Share", systemImage: "square.and.arrow.up") }
                 .help(L("Share"))
                 .disabled(state.busy)
@@ -258,12 +271,13 @@ struct PhotoGrid: View {
                                 ThumbCell(item: item,
                                           isLive: lib.liveVideo(for: item) != nil,
                                           selected: state.selection.contains(item.id),
+                                          selecting: state.selectMode,
                                           square: !state.aspectGrid)
                                     .aspectRatio(1, contentMode: .fit)
                                     .id(item.id)
                             }
                         } header: {
-                            if state.grouping != .none { SectionHeader(date: section.id, grouping: state.grouping) }
+                            if state.grouping != .none { SectionHeader(date: section.id, grouping: state.grouping) { state.toggleSection(section.items) } }
                         }
                     }
                 }
@@ -298,6 +312,7 @@ struct PhotoGrid: View {
 struct SectionHeader: View {
     let date: Date
     let grouping: Grouping
+    var onTap: () -> Void = {}
 
     var title: String {
         switch grouping {
@@ -322,6 +337,10 @@ struct SectionHeader: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .modifier(GlassCapsule())
+            // 点日期胶囊：选中这一天（月 / 年）下的所有照片，再点一次全部取消
+            .contentShape(Capsule())
+            .onTapGesture { onTap() }
+            .help(L("Select or deselect all photos from this date"))
             Spacer()
         }
         .padding(.top, 10)
@@ -368,6 +387,7 @@ struct ThumbCell: View {
     @ObservedObject var item: PhotoItem
     let isLive: Bool
     let selected: Bool
+    var selecting = false
     let square: Bool
 
     var body: some View {
@@ -441,12 +461,29 @@ struct ThumbCell: View {
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.6), radius: 2)
             .padding(5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            // 多选模式下右下角给小圆圈让位，视频时长移到左下角
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: selecting ? .bottomLeading : .bottomTrailing)
+            if selecting {
+                // 多选模式：右下角的小圆圈；选中时变成蓝底白勾，带一下弹跳
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .symbolRenderingMode(selected ? .palette : .monochrome)
+                    .foregroundStyle(.white, Color.accentColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: selected)
+                    .font(.system(size: 18, weight: .regular))
+                    .shadow(color: .black.opacity(0.35), radius: 2)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .transition(.opacity)
+            }
             if selected {
                 // 和「照片」一样：外圈蓝色描边，里面一圈白色间隔
                 let r: CGFloat = square ? 0 : 6
-                RoundedRectangle(cornerRadius: r).strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 6)
-                RoundedRectangle(cornerRadius: r).strokeBorder(Color.accentColor, lineWidth: 3)
+                Group {
+                    RoundedRectangle(cornerRadius: r).strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 6)
+                    RoundedRectangle(cornerRadius: r).strokeBorder(Color.accentColor, lineWidth: 3)
+                }
+                .transition(.opacity)   // 选中 / 取消时描边淡入淡出
             }
         }
     }

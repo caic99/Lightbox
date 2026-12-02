@@ -108,7 +108,18 @@ final class AppState: ObservableObject {
     @Published private(set) var visible: [PhotoItem] = []
     @Published private(set) var counts: [Source: Int] = [:]
     @Published private(set) var folders: [(name: String, count: Int)] = []
-    @Published var selection = Set<ObjectIdentifier>()
+    @Published var selection = Set<ObjectIdentifier>() {
+        didSet {
+            // 记下选中项的稳定标识（文件夹/文件名 + 拍摄时间）。设备断开时照片列表会清空、
+            // 重新连接后照片对象会重建，靠这个把之前的选择恢复回来。
+            if !lib.items.isEmpty { selectionKeys = Set(lib.items.filter { selection.contains($0.id) }.map(Self.key)) }
+        }
+    }
+    /// Multi-select mode: clicks toggle selection, thumbnails show a circle in the corner.
+    /// Leaving the mode (Done) keeps the selection, so it can still be exported / shared.
+    @Published var selectMode = false
+    private var selectionKeys = Set<String>()
+    private static func key(_ i: PhotoItem) -> String { "\(i.path)|\(Int(i.date.timeIntervalSince1970))" }
     private var anchorID: ObjectIdentifier?
     @Published var openedID: ObjectIdentifier? { didSet { if openedID != oldValue { zoom = 1 } } }
     /// Zoom lives in its own small object: changing it (slider, pinch) only redraws the viewer,
@@ -129,6 +140,8 @@ final class AppState: ObservableObject {
     private var keyMonitor: Any?
     /// Debug only: `LB_OPEN_FIRST=1` opens the first photo after loading, so the viewer can be checked by screenshot.
     static var debugOpenFirst = ProcessInfo.processInfo.environment["LB_OPEN_FIRST"] != nil
+    /// Debug only: `LB_SELECT_MODE=1` starts in multi-select mode with two items selected (screenshot checks).
+    static var debugSelectMode = ProcessInfo.processInfo.environment["LB_SELECT_MODE"] != nil
     private weak var window: NSWindow?
 
     /// Called once the main window exists.
@@ -294,6 +307,12 @@ final class AppState: ObservableObject {
         for i in base { if let f = i.folder { byFolder[f, default: 0] += 1 } }
         folders = byFolder.map { (name: $0.key, count: $0.value) }.sorted { $0.name > $1.name }
         visible = source == .all ? base : base.filter { matches($0, source) }
+        restoreSelectionIfNeeded()
+        if Self.debugSelectMode, lib.ready, visible.count > 2 {
+            Self.debugSelectMode = false
+            selectMode = true
+            selection = [visible[0].id, visible[2].id]
+        }
         if Self.debugOpenFirst, openedID == nil, lib.ready, let first = visible.first(where: { !$0.isVideo }) {
             Self.debugOpenFirst = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.open(first) }
@@ -340,6 +359,30 @@ final class AppState: ObservableObject {
 
     // MARK: Selection & opening (click opens; ⌘-click / Shift-click select)
 
+    static let selectAnimation = Animation.spring(response: 0.28, dampingFraction: 0.68)
+
+    /// Tapping a date bubble: select every photo under it (or deselect them all if they already are).
+    func toggleSection(_ items: [PhotoItem]) {
+        let ids = Set(items.map(\.id))
+        if !selectMode { selectMode = true }
+        withAnimation(Self.selectAnimation) {
+            if ids.isSubset(of: selection) { selection.subtract(ids) } else { selection.formUnion(ids) }
+        }
+    }
+
+    /// After a reconnect the photo objects are new: map the remembered keys back onto them.
+    private func restoreSelectionIfNeeded() {
+        // 等整个目录读完再恢复：分批加载时恢复一部分会把还没加载到的那部分选择覆盖掉
+        guard lib.ready, !lib.items.isEmpty, !selectionKeys.isEmpty else { return }
+        let ids = Set(lib.items.map(\.id))
+        guard selection.isDisjoint(with: ids) || selection.isEmpty else { return }   // 还有效就不用恢复
+        let wanted = selectionKeys
+        let restored = Set(lib.items.filter { wanted.contains(Self.key($0)) }.map(\.id))
+        guard !restored.isEmpty else { return }
+        selection = restored
+        anchorID = nil
+    }
+
     func click(_ item: PhotoItem) {
         let mods = NSEvent.modifierFlags
         if mods.contains(.shift), let a = anchorID,
@@ -348,17 +391,23 @@ final class AppState: ObservableObject {
             selection = mods.contains(.command) ? selection.union(range) : range
             return   // 锚点不变，可以继续 Shift-点击调整范围
         }
-        if mods.contains(.command) || mods.contains(.shift) {
-            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+        if selectMode || mods.contains(.command) || mods.contains(.shift) {
+            // 多选模式里单击就是勾选 / 取消；平时用 ⌘ / Shift-点击多选
+            withAnimation(Self.selectAnimation) {
+                if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+            }
             anchorID = item.id
         } else {
-            open(item)   // 默认：单击直接打开大图；⌘ / Shift-点击才是多选
+            open(item)   // 默认：单击直接打开大图
         }
     }
 
     /// Opening and closing a photo doesn't touch the selection (only ⌘ / Shift-click and keys do).
     static var openStarted = Date()
     func open(_ item: PhotoItem) {
+        // 关闭动画还没播完时又点了一张：先记下来，等动画结束再打开。
+        // 否则关闭动画结束时会把刚打开的这张也关掉（HDR 大图关闭得慢，最容易碰到）。
+        if closing { pendingOpen = item; return }
         Self.openStarted = Date()
         if Library.debug { NSLog("open %@ (info visible will be %d)", item.name, showInfo ? 1 : 0) }
         heroSource = cellFrame(item.id)
@@ -383,7 +432,15 @@ final class AppState: ObservableObject {
         openedID = nil
         viewerCloser = nil
         if cellFrame(o) == nil { scrollTarget = o }   // 在屏幕外才需要滚动过去
+        if let next = pendingOpen {
+            pendingOpen = nil
+            // 等网格把缩略图换回来（下一轮 runloop）再打开，放大动画能从正确的位置开始
+            DispatchQueue.main.async { self.open(next) }
+        }
     }
+
+    /// A photo clicked while the close animation was still running; opened right after it ends.
+    private var pendingOpen: PhotoItem?
 
     func selectAll() { selection = Set(visible.map(\.id)) }
     func deselectAll() { selection.removeAll() }
@@ -526,7 +583,9 @@ final class AppState: ObservableObject {
                 case 49, 36:                                            // Space, Return: open
                     if let first = self.selectedItems.first { self.open(first) }
                     return nil
-                case 53: self.deselectAll(); return nil
+                case 53:                                                // Esc：先退出多选模式，再取消选择
+                    if self.selectMode { self.selectMode = false } else { self.deselectAll() }
+                    return nil
                 case 34: if self.inspected != nil { self.toggleInfo() }; return nil
                 default: return e
                 }

@@ -220,3 +220,5 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
 "Connect an iPhone or Camera" = "连接 iPhone 或相机";
 "Unlock it to continue." = "请解锁设备。";
 "Unlock it and tap Trust." = "请解锁设备并轻点「信任」。";
+"Select multiple items" = "选择多个项目";
+"Select or deselect all photos from this date" = "选择或取消选择这个日期的所有照片";
