@@ -64,26 +64,44 @@ struct ContentView: View {
         .navigationTitle(opened != nil ? "" : (state.source == .all ? (lib.deviceName ?? L("Lightbox")) : state.source.title))
         .navigationSubtitle(opened != nil ? "" : subtitle)
         .toolbar {
-            if let opened { viewerToolbar(opened) } else { gridToolbar }
+            // 空白页（没连接设备 / 没有照片）不显示筛选和右侧按钮
+            if let opened { viewerToolbar(opened) } else if !state.visible.isEmpty { gridToolbar }
         }
     }
 
     @ViewBuilder var emptyState: some View {
         if lib.ready {
             ContentUnavailableView("No Items", systemImage: "photo.on.rectangle.angled")
-        } else {
+        } else if let name = lib.deviceName {
+            // 已经找到设备：显示设备名，只在需要用户操作时给一句简短提示
             ContentUnavailableView {
-                Label(lib.deviceName ?? L("Connect an iPhone"), systemImage: "iphone")
+                Label(name, systemImage: "iphone")
             } description: {
-                Text(verbatim: lib.status)
+                if lib.locked {
+                    Text("Unlock it to continue.")
+                } else if lib.statusIsWarning {
+                    Text("Unlock it and tap Trust.")
+                }
             } actions: {
-                if lib.deviceName != nil && !lib.statusIsWarning { ProgressView().controlSize(.small) }
+                if !lib.statusIsWarning && !lib.locked { ProgressView().controlSize(.small) }
+            }
+        } else {
+            // 还没有设备：iPhone 和相机图标，一句话提示
+            ContentUnavailableView {
+                Label {
+                    Text("Connect an iPhone or Camera")
+                } icon: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "iphone")
+                        Image(systemName: "camera")
+                    }
+                }
             }
         }
     }
 
     var subtitle: String {
-        guard lib.ready else { return lib.status }
+        guard lib.ready else { return "" }   // 连接状态只显示在窗口中间，左上角不重复
         if !state.selection.isEmpty { return L("\(state.selection.count) of \(state.visible.count) selected") }
         return L("\(state.visible.count - state.videoCount) photos, \(state.videoCount) videos")
     }
@@ -189,16 +207,21 @@ struct Sidebar: View {
             Section("Library") {
                 row(.all)
             }
-            Section("Media Types") {
-                ForEach(Source.mediaTypes, id: \.self) { s in
-                    if (state.counts[s] ?? 0) > 0 { row(s) }
+            // 没有内容时不显示空的分组标题
+            if Source.mediaTypes.contains(where: { (state.counts[$0] ?? 0) > 0 }) {
+                Section("Media Types") {
+                    ForEach(Source.mediaTypes, id: \.self) { s in
+                        if (state.counts[s] ?? 0) > 0 { row(s) }
+                    }
                 }
             }
-            Section("Folders", isExpanded: $foldersExpanded) {
-                ForEach(state.folders, id: \.name) { f in
-                    Label(f.name, systemImage: "folder")
-                        .badge(f.count)
-                        .tag(Source.folder(f.name))
+            if !state.folders.isEmpty {
+                Section("Folders", isExpanded: $foldersExpanded) {
+                    ForEach(state.folders, id: \.name) { f in
+                        Label(f.name, systemImage: "folder")
+                            .badge(f.count)
+                            .tag(Source.folder(f.name))
+                    }
                 }
             }
         }
