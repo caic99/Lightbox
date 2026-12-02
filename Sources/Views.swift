@@ -1171,9 +1171,16 @@ struct LightboxApp: App {   // entry point lives in CLI.swift (Main)
                     delegate.library = lib
                     lib.start()
                 }
+                .modifier(VisionDebugAutoOpen())
         }
         .defaultSize(width: 1200, height: 780)
         .commands { AppCommands(state: state, zoom: state.zoomModel) }
+        Window("Vision Debugger", id: "vision-debug") {
+            VisionDebuggerWindow()
+                .environmentObject(lib)
+                .environmentObject(state)
+        }
+        .defaultSize(width: 1200, height: 760)
     }
 }
 

@@ -112,6 +112,9 @@
   lightbox get --latest N [选项]    复制最新的 N 项
   lightbox open NAME...             下载到临时文件夹，用默认 App 打开
   lightbox thumb NAME [-o FILE]     存储缩略图（JPEG，默认最长边 1024）
+  lightbox vision NAME|FILE... [选项]
+                                     本机图像识别（Vision、VisionKit；需要 macOS 26）。
+                                     FILE 可以是 Mac 上的任何图片文件（不需要连接 iPhone）
   lightbox gui                      打开 App
 
 NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723，匹配所有同名文件），
@@ -126,6 +129,9 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
       --live          get：同时复制实况照片的视频（.MOV）
       --json          list / info 输出 JSON
   -o, --output PATH   get：输出文件夹；thumb：输出文件
+      --only KEYS     vision：只运行这些识别，用逗号分隔（如 aesthetics,classify,text）
+      --raw           vision：输出每项结果的全部字段
+      --empty         vision：也显示没有识别结果的项目
   -f, --force         覆盖已存在的文件
       --size PX       thumb：缩略图最长边像素
 
@@ -222,3 +228,13 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
 "Unlock it and tap Trust." = "请解锁设备并轻点「信任」。";
 "Select multiple items" = "选择多个项目";
 "Select or deselect all photos from this date" = "选择或取消选择这个日期的所有照片";
+
+/* MARK: Vision 调试器 / lightbox vision */
+"Vision Debugger…" = "Vision 调试器…";
+"The Vision debugger needs macOS 26 or later." = "Vision 调试器需要 macOS 26 或更新版本。";
+"lightbox vision needs macOS 26 or later." = "lightbox vision 需要 macOS 26 或更新版本。";
+"Name the photos to analyze" = "请指定要分析的照片";
+"Unknown request: %@. Choose from: %@" = "未知的识别项：%1$@。可选：%2$@";
+"[%lld/%lld] Analyzing %@…" = "[%1$lld/%2$lld] 正在分析 %3$@…";
+"[%lld/%lld] Failed %@: %@" = "[%1$lld/%2$lld] 失败 %3$@：%4$@";
+"Highlights" = "要点";

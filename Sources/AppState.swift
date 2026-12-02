@@ -313,7 +313,10 @@ final class AppState: ObservableObject {
             selectMode = true
             selection = [visible[0].id, visible[2].id]
         }
-        if Self.debugOpenFirst, openedID == nil, lib.ready, let first = visible.first(where: { !$0.isVideo }) {
+        // LB_OPEN_FIRST=1 打开第一张照片；LB_OPEN_FIRST=IMG_1234.PNG 打开指定文件
+        let wanted = ProcessInfo.processInfo.environment["LB_OPEN_FIRST"]
+        if Self.debugOpenFirst, openedID == nil, lib.ready,
+           let first = visible.first(where: { wanted != nil && wanted != "1" ? $0.name.uppercased() == wanted!.uppercased() : !$0.isVideo }) {
             Self.debugOpenFirst = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.open(first) }
         }

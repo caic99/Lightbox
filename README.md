@@ -23,8 +23,14 @@ Browse the photos on a USB-connected iPhone without importing them — a macOS a
 lightbox info                    # 设备和照片数量
 lightbox list -n 20              # 最新 20 项
 lightbox get --latest 10 -o ~/Desktop/新照片
+lightbox vision IMG_9723         # 本机图像识别：美学评分、分类、文字、人脸、条码……
+lightbox vision ~/Desktop/a.jpg --only aesthetics,classify,text --json
 lightbox help                    # 全部用法
 ```
+
+## 图像识别
+
+菜单栏「显示 → Vision 调试器…」（⌥⌘V）打开调试器窗口：对当前打开或选中的照片运行全部 Vision 识别，突出显示美学评分等关键数值、解码出的文字和条码，并把识别框叠加在照片上；另一页是 VisionKit 的实况文本、视觉查询和拷贝主体。命令行 `lightbox vision` 输出同样的结果，也可以直接分析 Mac 上的图片文件。需要 macOS 26。
 
 ## 发布新版本
 

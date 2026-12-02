@@ -3,10 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 APP=build/Lightbox.app
+TARGET=arm64-apple-macosx14.0   # Vision 调试器部分用 @available(macOS 26) 隔开
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O -swift-version 5 -parse-as-library \
-  -target arm64-apple-macosx14.0 \
+  -target "$TARGET" \
   -framework ImageCaptureCore -framework AVKit \
   Sources/*.swift -o "$APP/Contents/MacOS/Lightbox"
 cp Info.plist "$APP/Contents/Info.plist"

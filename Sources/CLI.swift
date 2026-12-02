@@ -23,7 +23,7 @@ enum Main {
 }
 
 final class CLI {
-    static let commands: Set<String> = ["list", "ls", "get", "open", "thumb", "info", "gui", "help", "--help", "-h"]
+    static let commands: Set<String> = ["list", "ls", "get", "open", "thumb", "info", "vision", "gui", "help", "--help", "-h"]
 
     let args: [String]
     let lib = Library()
@@ -41,6 +41,9 @@ final class CLI {
     var thumbSize = 1024
     var names: [String] = []
     var live = false      // get: also copy each Live Photo's video
+    var only: Set<String>?   // vision: run only these requests
+    var raw = false          // vision: include every field of every result
+    var showEmpty = false    // vision: also list requests that found nothing
     var missing = false   // some NAME didn't match → exit 1
 
     init(args: [String]) { self.args = args }
@@ -71,6 +74,10 @@ final class CLI {
             let a = args[i]
             switch a {
             case "--json": json = true
+            case "--raw": raw = true
+            case "--empty": showEmpty = true
+            case "--only":
+                only = Set(value(a).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
             case "-n", "--limit":
                 guard let n = Int(value(a)), n > 0 else { CLI.fail(L("\(a) needs a positive number"), code: 64) }
                 limit = n
@@ -129,6 +136,16 @@ final class CLI {
 
         parseOptions()
 
+        // `lightbox vision` 的参数都是 Mac 上的图片文件时，不需要连接手机
+        if cmd == "vision", !names.isEmpty,
+           names.allSatisfy({ FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) }) {
+            if #available(macOS 26, *) {
+                MainActor.assumeIsolated { visionFiles() }
+                RunLoop.main.run()
+            }
+            CLI.fail(L("lightbox vision needs macOS 26 or later."))
+        }
+
         // 连接中的状态提示（锁屏、等待信任等）写到 stderr，不污染 stdout
         // 连接时会短暂出现"已锁定"等状态，只有卡住 2 秒以上才提示
         lib.$status.removeDuplicates().sink { [weak self] s in
@@ -186,6 +203,9 @@ final class CLI {
         case "get": get()
         case "open": openFiles()
         case "thumb": thumb()
+        case "vision":
+            // CLI 的回调都在主线程上
+            if #available(macOS 26, *) { MainActor.assumeIsolated { vision() } } else { CLI.fail(L("lightbox vision needs macOS 26 or later.")) }
         default: finish()
         }
     }
@@ -307,6 +327,132 @@ final class CLI {
                 self.finish()
             }
         }
+    }
+
+    // MARK: vision
+
+    /// Runs the same analysis as the Vision Debugger on each named photo (one at a time).
+    /// One thing to analyze: a photo on the phone or an image file on the Mac.
+    struct VisionTarget {
+        let name: String
+        let path: String
+        let fetch: (@escaping (URL?, String?) -> Void) -> Void   // local URL, or an error message
+    }
+
+    /// Photos on the phone, by NAME (same matching as get / list).
+    @available(macOS 26, *)
+    @MainActor
+    func vision() {
+        guard !names.isEmpty else { CLI.fail(L("Name the photos to analyze"), code: 64) }
+        let items = resolve(names).filter { !$0.isVideo }
+        if items.isEmpty { finish(1) }
+        runVision(items.map { item in
+            VisionTarget(name: item.name, path: item.path) { [lib] done in
+                lib.download(item) { done(item.localURL, item.error ?? L("Download failed")) }
+            }
+        })
+    }
+
+    /// Image files on the Mac (no phone needed).
+    @available(macOS 26, *)
+    @MainActor
+    func visionFiles() {
+        runVision(names.map { n in
+            let path = (n as NSString).expandingTildeInPath
+            return VisionTarget(name: (path as NSString).lastPathComponent, path: path) { done in
+                done(URL(fileURLWithPath: path), nil)
+            }
+        })
+    }
+
+    /// Runs the same analysis as the Vision Debugger on each target, one at a time.
+    @available(macOS 26, *)
+    @MainActor
+    func runVision(_ targets: [VisionTarget]) {
+        if let only {
+            let unknown = only.subtracting(VisionEngine.allKeys)
+            if !unknown.isEmpty {
+                CLI.fail(L("Unknown request: \(unknown.sorted().joined(separator: ", ")). Choose from: \(VisionEngine.allKeys.joined(separator: ", "))"), code: 64)
+            }
+        }
+        let engine = VisionEngine()
+        var reports: [[String: Any]] = []
+
+        func next(_ i: Int) {
+            guard i < targets.count else {
+                if json { printJSON(reports) }
+                finish()
+            }
+            let t = targets[i]
+            if !json { CLI.note(L("[\(i + 1)/\(targets.count)] Analyzing \(t.path)…")) }
+            t.fetch { [self] url, err in
+                guard let url else {
+                    CLI.note(L("[\(i + 1)/\(targets.count)] Failed \(t.path): \(err ?? L("Unknown error"))"))
+                    missing = true
+                    next(i + 1)
+                    return
+                }
+                Task { @MainActor in
+                    await engine.run(url, name: t.name, only: only)
+                    if json { reports.append(visionJSON(t, engine)) } else { printVision(t, engine) }
+                    next(i + 1)
+                }
+            }
+        }
+        next(0)
+    }
+
+    @available(macOS 26, *)
+    @MainActor
+    func printVision(_ item: VisionTarget, _ engine: VisionEngine) {
+        func bar(_ f: Double?) -> String {
+            guard let f else { return "" }
+            let n = Int((min(max(f, 0), 1) * 10).rounded())
+            return String(repeating: "█", count: n) + String(repeating: "░", count: 10 - n)
+        }
+        func pad(_ s: String, _ w: Int) -> String { s.count >= w ? s : s + String(repeating: " ", count: w - s.count) }
+        func metricLine(_ m: VisionMetric, indent: String) -> String {
+            "\(indent)\(pad(m.label, 26)) \(pad(m.value, 22)) \(bar(m.fraction))"
+        }
+        print("== \(item.path)")
+        if !engine.highlights.isEmpty {
+            print(L("Highlights"))
+            engine.highlights.forEach { print(metricLine($0, indent: "  ")) }
+        }
+        for r in engine.results where showEmpty || r.card.hit || r.failed {
+            let name = r.name.replacingOccurrences(of: "Request", with: "")
+            print(String(format: "%@ [%@] %.0f ms — %@", name, r.key, r.ms, r.card.summary))
+            r.card.metrics.forEach { print(metricLine($0, indent: "    ")) }
+            r.card.decoded.flatMap { $0.components(separatedBy: "\n") }.forEach { print("    | \($0)") }
+            if raw { print(r.detail.split(separator: "\n").map { "      " + $0 }.joined(separator: "\n")) }
+        }
+        print("")
+    }
+
+    @available(macOS 26, *)
+    @MainActor
+    func visionJSON(_ item: VisionTarget, _ engine: VisionEngine) -> [String: Any] {
+        func metric(_ m: VisionMetric) -> [String: Any] {
+            var d: [String: Any] = ["label": m.label, "value": m.value]
+            if let f = m.fraction { d["fraction"] = (f * 1000).rounded() / 1000 }
+            return d
+        }
+        let results: [[String: Any]] = engine.results.filter { showEmpty || $0.card.hit || $0.failed }.map { r in
+            var d: [String: Any] = [
+                "key": r.key, "request": r.name, "ms": Int(r.ms.rounded()),
+                "summary": r.card.summary, "hit": r.card.hit, "failed": r.failed,
+                "metrics": r.card.metrics.map(metric), "decoded": r.card.decoded,
+                // 归一化坐标，左下角为原点（Vision 的约定）
+                "boxes": r.boxes.map { b in
+                    ["kind": b.kind.rawValue, "label": b.label,
+                     "x": (b.rect.minX * 1000).rounded() / 1000, "y": (b.rect.minY * 1000).rounded() / 1000,
+                     "width": (b.rect.width * 1000).rounded() / 1000, "height": (b.rect.height * 1000).rounded() / 1000] as [String: Any]
+                },
+            ]
+            if raw { d["raw"] = r.detail }
+            return d
+        }
+        return ["file": item.name, "path": item.path, "highlights": engine.highlights.map(metric), "results": results]
     }
 
     func printJSON(_ obj: Any) {

@@ -10,6 +10,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         SidebarCommands()
 
+
         // 文件
         CommandGroup(replacing: .newItem) {}
         CommandGroup(after: .newItem) {
@@ -69,6 +70,8 @@ struct AppCommands: Commands {
             Divider()
             Button(state.showInfo ? "Hide Info" : "Show Info") { state.toggleInfo() }
                 .keyboardShortcut("i")
+            Divider()
+            OpenVisionDebuggerButton()
             Divider()
         }
     }
