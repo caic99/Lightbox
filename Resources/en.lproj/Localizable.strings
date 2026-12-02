@@ -1,0 +1,29 @@
+/* English is the development language: every other key is its own English text. */
+
+"CLI_HELP" = "lightbox — list and copy photos straight from a connected iPhone, without importing
+
+Usage:
+  lightbox info                     Show the connected iPhone and how many items it has
+  lightbox list [options]           List photos and videos (newest first)
+  lightbox get NAME... [options]    Copy originals to the current folder (or -o FOLDER)
+  lightbox get --latest N [options] Copy the newest N items
+  lightbox open NAME...             Download to a temporary folder and open with the default app
+  lightbox thumb NAME [-o FILE]     Save a thumbnail (JPEG, longest side 1024 by default)
+  lightbox gui                      Open the app
+
+NAME is a file name (IMG_9723.HEIC), a name without extension (IMG_9723 matches every file with
+that name), or FOLDER/NAME (202611_a/IMG_9723.HEIC). Case doesn’t matter.
+
+Options:
+  -n, --limit N       Only the first N items
+      --since DATE    Only items taken on or after DATE (YYYY-MM-DD)
+      --photos        Photos only
+      --videos        Videos only
+      --all           Hide nothing (by default an edited version replaces its original)
+      --live          get: also copy each Live Photo’s video (.MOV)
+      --json          JSON output for list / info
+  -o, --output PATH   get: output folder; thumb: output file
+  -f, --force         Overwrite existing files
+      --size PX       thumb: longest side in pixels
+
+Lightbox only reads from the iPhone. Nothing is imported into Photos, and nothing on the phone is changed or deleted.";

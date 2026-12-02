@@ -1,0 +1,5 @@
+# 编译产物（./build.sh 生成）
+build/
+
+# macOS
+.DS_Store

@@ -1,0 +1,217 @@
+/* 简体中文 */
+
+/* MARK: 设备与目录 */
+"Untitled" = "未命名";
+"Looking for iPhone…" = "正在查找 iPhone…";
+"Connecting to %@… Tap Trust on the iPhone and keep it unlocked." = "正在连接 %@…请在手机上点「信任」并保持解锁。";
+"iPhone disconnected. Waiting for it to reconnect…" = "iPhone 已断开，等待重新连接…";
+"Couldn’t open the iPhone: %@" = "无法打开 iPhone：%@";
+"Reading library…" = "正在读取目录…";
+"Reading library… %lld found" = "正在读取目录…已找到 %lld 项";
+"%lld items" = "%lld 项";
+"iPhone is locked. Unlock it to continue." = "iPhone 已锁定，请解锁手机。";
+"Couldn’t decode this image" = "无法解码这张图片";
+"Download failed" = "下载失败";
+"Unknown error" = "未知错误";
+
+/* MARK: 网格与工具栏 */
+"No Items" = "没有项目";
+"Connect an iPhone" = "连接 iPhone";
+"%lld of %lld selected" = "已选择 %1$lld 项，共 %2$lld 项";
+"%lld photos, %lld videos" = "%1$lld 张照片、%2$lld 个视频";
+"Show" = "显示";
+"All" = "全部";
+"Photos" = "照片";
+"Videos" = "视频";
+"Thumbnail Size" = "缩略图大小";
+"View Options" = "显示选项";
+"Show Edited Versions Only" = "只显示编辑后的照片";
+"Include Live Photo Videos When Exporting" = "导出时包含实况照片的视频";
+"Select" = "选择";
+"Select items to export" = "选择要导出的项目";
+"Select All" = "全选";
+"Deselect All" = "取消全选";
+"Export…" = "导出…";
+"Export" = "导出";
+"Export the selected items to a folder" = "把选中的项目导出到文件夹";
+"Done" = "完成";
+"Choose where to export %lld items. Files with the same name get a number added; nothing is overwritten." = "选择导出 %lld 项的位置。重名文件会自动加编号，不会覆盖任何文件。";
+"%lld items couldn’t be exported" = "有 %lld 项导出失败";
+"Exporting %lld of %lld" = "正在导出 %1$lld/%2$lld";
+"Cancel" = "取消";
+
+/* MARK: 单张预览 */
+"Back" = "返回";
+"Back to all photos (Esc)" = "返回所有照片（Esc）";
+"Save to Downloads" = "存储到「下载」";
+"Saving…" = "正在存储…";
+"Save the original to Downloads" = "把原图存到「下载」文件夹";
+"Info" = "信息";
+"Show or hide info (I)" = "显示或隐藏信息（I）";
+"LIVE" = "实况";
+"Hover here, or press and hold the photo, to play the Live Photo" = "把鼠标移到这里，或在照片上按住不放，播放实况";
+
+/* MARK: 信息检查器 */
+"Date" = "日期";
+"Taken" = "拍摄时间";
+"Time Zone" = "时区";
+"File" = "文件";
+"Size" = "大小";
+"Format" = "格式";
+"Dimensions" = "尺寸";
+"Duration" = "时长";
+"Live Photo" = "实况照片";
+"Edited" = "已编辑";
+"Original: %@" = "原图 %@";
+"Camera" = "相机";
+"Model" = "机型";
+"Lens" = "镜头";
+"Exposure" = "参数";
+"Software" = "软件";
+"Location" = "位置";
+"Looking up place…" = "正在查询地名…";
+"Coordinates" = "坐标";
+"Altitude" = "海拔";
+"%lld m" = "%lld 米";
+"Open in Maps" = "在「地图」中打开";
+"No location information" = "没有位置信息";
+"Reading…" = "正在读取…";
+"Unknown" = "未知";
+
+/* MARK: 命令行 */
+"Unknown command: %@\nRun “lightbox help” for usage." = "未知命令：%@\n运行 lightbox help 查看用法。";
+"%@ needs a value" = "%@ 需要一个值";
+"%@ needs a positive number" = "%@ 需要正整数";
+"--since expects a date like YYYY-MM-DD" = "--since 的日期格式应为 YYYY-MM-DD";
+"Unknown option: %@" = "未知选项：%@";
+"Can’t find Lightbox.app" = "找不到 Lightbox.app";
+"No iPhone found. Connect it with a cable, tap “Trust This Computer”, and keep it unlocked." = "没有找到 iPhone。请用数据线连接，在手机上点「信任此电脑」并保持解锁。";
+"Not found: %@" = "找不到：%@";
+"Device:     %@" = "设备：    %@";
+"Files:      %lld (%lld photos, %lld videos)" = "文件：    %1$lld（照片 %2$lld，视频 %3$lld）";
+"Shown:      %lld (edited versions replace their originals)" = "显示：    %lld（有编辑版的只显示编辑版）";
+"Live:       %lld Live Photos" = "实况：    %lld 张实况照片";
+"Total size: %@" = "总大小：  %@";
+"Name the files to copy, or pick them with --latest N / --since DATE" = "请指定文件名，或用 --latest N / --since DATE 选择要复制的照片";
+"Can’t create folder %@: %@" = "无法创建文件夹 %1$@：%2$@";
+"%@ is not a folder" = "%@ 不是文件夹";
+"%@ Skipped %@ (already exists; use -f to overwrite)" = "%1$@ 跳过 %2$@（已存在，用 -f 覆盖）";
+"%@ Failed %@: %@" = "%1$@ 失败 %2$@：%3$@";
+"Name the files to open" = "请指定要打开的文件名";
+"thumb takes exactly one file name" = "thumb 需要且只能指定一个文件名";
+"%@ already exists; use -f to overwrite" = "%@ 已存在，用 -f 覆盖";
+"Couldn’t get the thumbnail: %@" = "无法获取缩略图：%@";
+"JSON encoding failed" = "JSON 编码失败";
+
+"CLI_HELP" = "lightbox — 不导入，直接从连接的 iPhone 上列出、取出照片
+
+用法：
+  lightbox info                     显示连接的 iPhone 和照片数量
+  lightbox list [选项]              列出照片和视频（新的在前）
+  lightbox get NAME... [选项]       把原图复制到当前文件夹（或 -o 指定的文件夹）
+  lightbox get --latest N [选项]    复制最新的 N 项
+  lightbox open NAME...             下载到临时文件夹，用默认 App 打开
+  lightbox thumb NAME [-o FILE]     存储缩略图（JPEG，默认最长边 1024）
+  lightbox gui                      打开 App
+
+NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723，匹配所有同名文件），
+或 文件夹/文件名（202611_a/IMG_9723.HEIC）。不区分大小写。
+
+选项：
+  -n, --limit N       只处理前 N 项
+      --since DATE    只要这一天（YYYY-MM-DD）及之后拍的
+      --photos        只要照片
+      --videos        只要视频
+      --all           不隐藏任何项目（默认有编辑版时只显示编辑版）
+      --live          get：同时复制实况照片的视频（.MOV）
+      --json          list / info 输出 JSON
+  -o, --output PATH   get：输出文件夹；thumb：输出文件
+  -f, --force         覆盖已存在的文件
+      --size PX       thumb：缩略图最长边像素
+
+观片台只读取手机：不会导入到「照片」图库，也不会修改或删除手机上的任何内容。";
+
+/* MARK: 分组 */
+"Group By" = "分组方式";
+"No Grouping" = "不分组";
+"Day" = "按天";
+"Month" = "按月";
+"Year" = "按年";
+
+/* MARK: 缩放 */
+"Zoom (⌘+ / ⌘− / ⌘0, pinch, or double-click)" = "缩放（⌘+ / ⌘− / ⌘0、双指捏合或连按两次）";
+
+/* MARK: 边栏、菜单栏（术语对照 macOS「照片」） */
+"Library" = "图库";
+"All Photos" = "所有照片";
+"Media Types" = "媒体类型";
+"Live Photos" = "实况照片";
+"Screenshots" = "截屏";
+"RAW" = "RAW";
+"Slo-mo" = "慢动作";
+"Time-lapse" = "延时摄影";
+"Bursts" = "连拍快照";
+"Panoramas" = "全景照片";
+"Folders" = "文件夹";
+"Years" = "年";
+"Months" = "月";
+"Days" = "日";
+"Open" = "打开";
+"Show Info" = "显示简介";
+"Hide Info" = "隐藏简介";
+"Share" = "共享";
+"Share…" = "共享…";
+"Share the selected items" = "共享所选项目";
+"Cut" = "剪切";
+"Copy" = "拷贝";
+"Paste" = "粘贴";
+"Aspect Ratio Grid" = "原始比例网格";
+"Show HDR" = "显示 HDR";
+"Zoom In" = "放大";
+"Zoom Out" = "缩小";
+"Zoom to Fit" = "缩放到合适大小";
+"Show or hide info (⌘I)" = "显示或隐藏信息（⌘I）";
+"Group by year, month or day (⌘1–⌘4)" = "按年、月或日分组（⌘1–⌘4）";
+"%lld of %lld" = "第 %1$lld 项，共 %2$lld 项";
+
+/* MARK: 信息面板 */
+"Main Camera" = "主相机";
+"Ultra Wide Camera" = "超广角相机";
+"Telephoto Camera" = "长焦相机";
+"Front Camera" = "前置相机";
+"No Camera Information" = "没有相机信息";
+"Video" = "视频";
+"Folder" = "文件夹";
+
+/* MARK: 导出 */
+"Export %lld Items" = "导出 %lld 个项目";
+"Photo Kind" = "照片类型";
+"Unmodified Original" = "未修改的原件";
+"Quality" = "质量";
+"Low" = "低";
+"Medium" = "中";
+"High" = "高";
+"Maximum" = "最高";
+"Full Size" = "全尺寸";
+"Large" = "大";
+"Small" = "小";
+"Include Location Information" = "包含位置信息";
+"Include Live Photo Videos" = "包含实况照片视频";
+"Keep HDR" = "保留 HDR";
+"File Name" = "文件名";
+"Use File Name" = "使用文件名";
+"Date and Time" = "日期和时间";
+"Sequential" = "顺序";
+"Prefix" = "前缀";
+"Videos are always copied unchanged. Removing location information only applies to photos." = "视频始终原样拷贝。移除位置信息仅对照片有效。";
+"Couldn’t write the file" = "无法写入文件";
+
+"No Selection" = "未选择项目";
+"Show Thumbnails as Squares" = "以正方形显示缩略图";
+"Previous" = "上一张";
+"Next" = "下一张";
+"Toggle Aspect Ratio" = "切换显示比例";
+"Show thumbnails as square or in full aspect ratio" = "以正方形或完整宽高比显示缩略图";
+
+/* MARK: App 名称 */
+"Lightbox" = "观片台";
