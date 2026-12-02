@@ -10,7 +10,7 @@ Usage:
   lightbox open NAME...             Download to a temporary folder and open with the default app
   lightbox thumb NAME [-o FILE]     Save a thumbnail (JPEG, longest side 1024 by default)
   lightbox vision NAME|FILE... [options]
-                                     Run on-device image recognition (Vision, VisionKit; macOS 26).
+                                     On-device image recognition (Vision, VisionKit; macOS 26), output as JSON.
                                      FILE can be any image on this Mac (no iPhone needed)
   lightbox gui                      Open the app
 
@@ -28,7 +28,7 @@ Options:
   -o, --output PATH   get: output folder; thumb: output file
       --only KEYS     vision: only these requests, comma-separated (e.g. aesthetics,classify,text)
       --raw           vision: include every field of every result
-      --empty         vision: also show requests that found nothing
+      --pretty        vision: one indented JSON array (default: JSON Lines, one object per photo)
   -f, --force         Overwrite existing files
       --size PX       thumb: longest side in pixels
 

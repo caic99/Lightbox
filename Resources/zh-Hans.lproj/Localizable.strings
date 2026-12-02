@@ -113,7 +113,7 @@
   lightbox open NAME...             下载到临时文件夹，用默认 App 打开
   lightbox thumb NAME [-o FILE]     存储缩略图（JPEG，默认最长边 1024）
   lightbox vision NAME|FILE... [选项]
-                                     本机图像识别（Vision、VisionKit；需要 macOS 26）。
+                                     本机图像识别（Vision、VisionKit；需要 macOS 26），输出 JSON。
                                      FILE 可以是 Mac 上的任何图片文件（不需要连接 iPhone）
   lightbox gui                      打开 App
 
@@ -131,7 +131,7 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
   -o, --output PATH   get：输出文件夹；thumb：输出文件
       --only KEYS     vision：只运行这些识别，用逗号分隔（如 aesthetics,classify,text）
       --raw           vision：输出每项结果的全部字段
-      --empty         vision：也显示没有识别结果的项目
+      --pretty        vision：输出一个带缩进的 JSON 数组（默认是 JSON Lines，每张照片一行）
   -f, --force         覆盖已存在的文件
       --size PX       thumb：缩略图最长边像素
 
@@ -237,4 +237,3 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
 "Unknown request: %@. Choose from: %@" = "未知的识别项：%1$@。可选：%2$@";
 "[%lld/%lld] Analyzing %@…" = "[%1$lld/%2$lld] 正在分析 %3$@…";
 "[%lld/%lld] Failed %@: %@" = "[%1$lld/%2$lld] 失败 %3$@：%4$@";
-"Highlights" = "要点";

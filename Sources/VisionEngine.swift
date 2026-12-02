@@ -61,6 +61,8 @@ struct VisionResult: Identifiable {
     let detail: String
     let failed: Bool
     var boxes: [VisionBox] = []
+    /// Typed values for machines (`lightbox vision`): numbers stay numbers, boxes are normalized top-left.
+    var data: [String: Any] = [:]
 }
 
 @available(macOS 26.0, *)
@@ -134,7 +136,9 @@ final class VisionEngine {
             do {
                 let r = try await run()
                 let ms = -t.timeIntervalSinceNow * 1000
-                results.append(VisionResult(key: key, name: name, ms: ms, card: card(r), detail: Self.dumped(r), failed: false, boxes: makeBoxes(r)))
+                let data = Self.data(key, r, previous: lastPrint)
+                results.append(VisionResult(key: key, name: name, ms: ms, card: card(r), detail: Self.dumped(r), failed: false,
+                                            boxes: makeBoxes(r), data: data))
                 highlights = hl          // 每完成一项就更新「要点」
                 onUpdate()
             } catch {
@@ -329,7 +333,9 @@ final class VisionEngine {
                                   hit: flags.contains { $0.1 })
             if a.hasResults(for: .visualLookUp) { hl.append(VisionMetric(label: "Visual Look Up", value: "available", tint: .green)) }
             results.append(VisionResult(key: "visionkit", name: "VisionKit ImageAnalyzer", ms: -t.timeIntervalSinceNow * 1000,
-                                        card: card, detail: "transcript:\n" + a.transcript, failed: false))
+                                        card: card, detail: "transcript:\n" + a.transcript, failed: false,
+                                        data: ["text": a.hasResults(for: .text), "machineReadableCode": a.hasResults(for: .machineReadableCode),
+                                               "visualLookUp": a.hasResults(for: .visualLookUp), "transcript": a.transcript]))
         } catch {
             results.append(VisionResult(key: "visionkit", name: "VisionKit ImageAnalyzer", ms: -t.timeIntervalSinceNow * 1000,
                                         card: VisionCard(summary: error.localizedDescription, hit: false),
@@ -337,6 +343,115 @@ final class VisionEngine {
         }
         highlights = hl
         onUpdate()
+    }
+
+    // MARK: Machine-readable data
+
+    /// Rounded as a decimal, so JSON shows 0.382 rather than 0.38200000000000001.
+    static func round(_ v: Double, _ digits: Double = 1000) -> Decimal {
+        Decimal((v * digits).rounded()) / Decimal(digits)
+    }
+    static func round(_ v: Float) -> Decimal { round(Double(v)) }
+    /// Normalized 0…1, origin top-left (Vision itself uses bottom-left).
+    static func box(_ r: NormalizedRect) -> [String: Decimal] {
+        let c = r.cgRect
+        return ["x": round(c.minX), "y": round(1 - c.maxY), "w": round(c.width), "h": round(c.height)]
+    }
+    static func boxes<O: BoundingBoxProviding>(_ list: [O]) -> [[String: Decimal]] { list.map { box($0.boundingBox) } }
+    static func labels(_ l: [ClassificationObservation], min: Float = 0.01, max n: Int = 30) -> [[String: Any]] {
+        l.filter { $0.confidence >= min }.sorted { $0.confidence > $1.confidence }.prefix(n)
+            .map { ["identifier": $0.identifier, "confidence": round($0.confidence)] }
+    }
+    static func degreesValue(_ m: Measurement<UnitAngle>) -> Decimal { round(m.converted(to: .degrees).value, 10) }
+
+    /// Typed fields per request, from the raw Vision result.
+    static func data(_ key: String, _ r: Any, previous: (name: String, print: FeaturePrintObservation)?) -> [String: Any] {
+        switch key {
+        case "aesthetics":
+            guard let o = r as? ImageAestheticsScoresObservation else { break }
+            return ["overallScore": round(o.overallScore), "isUtility": o.isUtility]
+        case "smudge":
+            guard let o = r as? SmudgeObservation else { break }
+            return ["confidence": round(o.confidence)]
+        case "classify":
+            guard let o = r as? [ClassificationObservation] else { break }
+            return ["labels": labels(o)]
+        case "text":
+            guard let o = r as? [RecognizedTextObservation] else { break }
+            return ["lines": o.compactMap { obs -> [String: Any]? in
+                guard let t = obs.topCandidates(1).first else { return nil }
+                return ["text": t.string, "confidence": round(t.confidence), "box": box(obs.boundingBox)]
+            }]
+        case "document":
+            guard let o = r as? [DocumentObservation] else { break }
+            guard let d = o.first?.document else { return ["found": false] }
+            return ["found": true, "title": d.title?.transcript ?? NSNull(), "text": d.text.transcript,
+                    "paragraphs": d.paragraphs.count, "tables": d.tables.count, "lists": d.lists.count,
+                    "barcodes": d.barcodes.count, "detectedData": d.text.detectedData.map { String(describing: $0.match) }]
+        case "textrects":
+            guard let o = r as? [TextObservation] else { break }
+            return ["count": o.count, "boxes": boxes(o)]
+        case "docedges":
+            guard let o = r as? DetectedDocumentObservation? else { break }
+            guard let o else { return ["found": false] }
+            return ["found": true, "confidence": round(o.confidence), "box": box(o.boundingBox)]
+        case "faces":
+            guard let o = r as? [FaceObservation] else { break }
+            return ["count": o.count, "faces": o.map { ["confidence": round($0.confidence), "box": box($0.boundingBox)] as [String: Any] }]
+        case "landmarks":
+            guard let o = r as? [FaceObservation] else { break }
+            return ["faces": o.map { ["roll": degreesValue($0.roll), "yaw": degreesValue($0.yaw), "pitch": degreesValue($0.pitch),
+                                      "box": box($0.boundingBox)] as [String: Any] }]
+        case "facequality":
+            guard let o = r as? [FaceObservation] else { break }
+            return ["faces": o.map { ["quality": $0.captureQuality.map { round($0.score) } ?? NSNull(),
+                                      "box": box($0.boundingBox)] as [String: Any] }]
+        case "people":
+            guard let o = r as? [HumanObservation] else { break }
+            return ["count": o.count, "boxes": boxes(o)]
+        case "bodypose":
+            guard let o = r as? [HumanBodyPoseObservation] else { break }
+            return ["poses": o.map { ["confidence": round($0.confidence)] }]
+        case "handpose":
+            guard let o = r as? [HumanHandPoseObservation] else { break }
+            return ["count": o.count]
+        case "animals":
+            guard let o = r as? [RecognizedObjectObservation] else { break }
+            return ["animals": o.map { ["labels": labels($0.labels, min: 0), "box": box($0.boundingBox)] as [String: Any] }]
+        case "animalpose":
+            guard let o = r as? [AnimalBodyPoseObservation] else { break }
+            return ["count": o.count]
+        case "barcodes":
+            guard let o = r as? [BarcodeObservation] else { break }
+            return ["codes": o.map { ["symbology": String(describing: $0.symbology), "payload": $0.payloadString ?? NSNull(),
+                                      "box": box($0.boundingBox)] as [String: Any] }]
+        case "attention", "objectness":
+            guard let o = r as? SaliencyImageObservation else { break }
+            return ["regions": boxes(o.salientObjects)]
+        case "horizon":
+            guard let o = r as? HorizonObservation? else { break }
+            return ["angleDegrees": o.map { degreesValue($0.angle) } ?? NSNull()]
+        case "rectangles":
+            guard let o = r as? [RectangleObservation] else { break }
+            return ["count": o.count, "boxes": boxes(o)]
+        case "contours":
+            guard let o = r as? ContoursObservation else { break }
+            return ["count": o.contourCount]
+        case "foreground", "personmask":
+            guard let o = r as? InstanceMaskObservation? else { break }
+            return ["instances": o?.allInstances.count ?? 0]
+        case "featureprint":
+            guard let o = r as? FeaturePrintObservation else { break }
+            var d: [String: Any] = ["elementCount": o.elementCount, "elementType": String(describing: o.elementType)]
+            if let previous, let dist = try? o.distance(to: previous.print) {
+                d["distanceToPrevious"] = ["file": previous.name, "distance": round(dist)]
+            } else {
+                d["distanceToPrevious"] = NSNull()
+            }
+            return d
+        default: break
+        }
+        return [:]
     }
 
     static func orientation(of url: URL) -> CGImagePropertyOrientation {

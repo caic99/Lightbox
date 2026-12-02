@@ -23,14 +23,14 @@ Browse the photos on a USB-connected iPhone without importing them — a macOS a
 lightbox info                    # 设备和照片数量
 lightbox list -n 20              # 最新 20 项
 lightbox get --latest 10 -o ~/Desktop/新照片
-lightbox vision IMG_9723         # 本机图像识别：美学评分、分类、文字、人脸、条码……
-lightbox vision ~/Desktop/a.jpg --only aesthetics,classify,text --json
+lightbox vision IMG_9723 | jq .results.aesthetics.overallScore   # 本机图像识别，输出 JSON
+lightbox vision ~/Desktop/*.jpg --only classify,text             # 每张照片一行（JSON Lines）
 lightbox help                    # 全部用法
 ```
 
 ## 图像识别
 
-菜单栏「显示 → Vision 调试器…」（⌥⌘V）打开调试器窗口：对当前打开或选中的照片运行全部 Vision 识别，突出显示美学评分等关键数值、解码出的文字和条码，并把识别框叠加在照片上；另一页是 VisionKit 的实况文本、视觉查询和拷贝主体。命令行 `lightbox vision` 输出同样的结果，也可以直接分析 Mac 上的图片文件。需要 macOS 26。
+菜单栏「显示 → Vision 调试器…」（⌥⌘V）打开调试器窗口：对当前打开或选中的照片运行全部 Vision 识别，突出显示美学评分等关键数值、解码出的文字和条码，并把识别框叠加在照片上；另一页是 VisionKit 的实况文本、视觉查询和拷贝主体。命令行 `lightbox vision` 把同样的结果输出成 JSON（默认每张照片一行，`--pretty` 输出带缩进的数组），每项识别放在 `results.<名称>` 下，数值保持原始类型，识别框是 0–1 的归一化坐标、原点在左上角；也可以直接分析 Mac 上的图片文件。需要 macOS 26。
 
 ## 发布新版本
 

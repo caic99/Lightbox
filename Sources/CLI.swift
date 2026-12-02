@@ -43,7 +43,7 @@ final class CLI {
     var live = false      // get: also copy each Live Photo's video
     var only: Set<String>?   // vision: run only these requests
     var raw = false          // vision: include every field of every result
-    var showEmpty = false    // vision: also list requests that found nothing
+    var pretty = false       // vision: one indented JSON array instead of JSON Lines
     var missing = false   // some NAME didn't match → exit 1
 
     init(args: [String]) { self.args = args }
@@ -75,7 +75,7 @@ final class CLI {
             switch a {
             case "--json": json = true
             case "--raw": raw = true
-            case "--empty": showEmpty = true
+            case "--pretty": pretty = true
             case "--only":
                 only = Set(value(a).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
             case "-n", "--limit":
@@ -358,7 +358,7 @@ final class CLI {
     @MainActor
     func visionFiles() {
         runVision(names.map { n in
-            let path = (n as NSString).expandingTildeInPath
+            let path = URL(fileURLWithPath: (n as NSString).expandingTildeInPath).standardizedFileURL.path   // 绝对路径
             return VisionTarget(name: (path as NSString).lastPathComponent, path: path) { done in
                 done(URL(fileURLWithPath: path), nil)
             }
@@ -376,25 +376,37 @@ final class CLI {
             }
         }
         let engine = VisionEngine()
-        var reports: [[String: Any]] = []
+        var records: [[String: Any]] = []
+        // 进度只在终端里显示（stderr），被管道或程序调用时 stdout 只有 JSON
+        let interactive = isatty(STDERR_FILENO) != 0
+
+        /// JSON Lines by default (one object per photo, written as soon as it's done); --pretty: one array at the end.
+        func emit(_ record: [String: Any]) {
+            if pretty { records.append(record); return }
+            guard let d = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes]),
+                  let line = String(data: d, encoding: .utf8) else { CLI.fail(L("JSON encoding failed")) }
+            print(line)
+            fflush(stdout)
+        }
 
         func next(_ i: Int) {
             guard i < targets.count else {
-                if json { printJSON(reports) }
+                if pretty { printJSON(records) }
                 finish()
             }
             let t = targets[i]
-            if !json { CLI.note(L("[\(i + 1)/\(targets.count)] Analyzing \(t.path)…")) }
+            if interactive { CLI.note(L("[\(i + 1)/\(targets.count)] Analyzing \(t.path)…")) }
+            let started = Date()
             t.fetch { [self] url, err in
                 guard let url else {
-                    CLI.note(L("[\(i + 1)/\(targets.count)] Failed \(t.path): \(err ?? L("Unknown error"))"))
                     missing = true
+                    emit(["file": t.name, "path": t.path, "error": err ?? L("Unknown error")])
                     next(i + 1)
                     return
                 }
                 Task { @MainActor in
                     await engine.run(url, name: t.name, only: only)
-                    if json { reports.append(visionJSON(t, engine)) } else { printVision(t, engine) }
+                    emit(visionRecord(t, engine, ms: -started.timeIntervalSinceNow * 1000))
                     next(i + 1)
                 }
             }
@@ -402,57 +414,20 @@ final class CLI {
         next(0)
     }
 
+    /// One photo: {file, path, ms, coordinates, results: {key: {…typed fields…, ms[, error][, raw]}}}.
     @available(macOS 26, *)
     @MainActor
-    func printVision(_ item: VisionTarget, _ engine: VisionEngine) {
-        func bar(_ f: Double?) -> String {
-            guard let f else { return "" }
-            let n = Int((min(max(f, 0), 1) * 10).rounded())
-            return String(repeating: "█", count: n) + String(repeating: "░", count: 10 - n)
-        }
-        func pad(_ s: String, _ w: Int) -> String { s.count >= w ? s : s + String(repeating: " ", count: w - s.count) }
-        func metricLine(_ m: VisionMetric, indent: String) -> String {
-            "\(indent)\(pad(m.label, 26)) \(pad(m.value, 22)) \(bar(m.fraction))"
-        }
-        print("== \(item.path)")
-        if !engine.highlights.isEmpty {
-            print(L("Highlights"))
-            engine.highlights.forEach { print(metricLine($0, indent: "  ")) }
-        }
-        for r in engine.results where showEmpty || r.card.hit || r.failed {
-            let name = r.name.replacingOccurrences(of: "Request", with: "")
-            print(String(format: "%@ [%@] %.0f ms — %@", name, r.key, r.ms, r.card.summary))
-            r.card.metrics.forEach { print(metricLine($0, indent: "    ")) }
-            r.card.decoded.flatMap { $0.components(separatedBy: "\n") }.forEach { print("    | \($0)") }
-            if raw { print(r.detail.split(separator: "\n").map { "      " + $0 }.joined(separator: "\n")) }
-        }
-        print("")
-    }
-
-    @available(macOS 26, *)
-    @MainActor
-    func visionJSON(_ item: VisionTarget, _ engine: VisionEngine) -> [String: Any] {
-        func metric(_ m: VisionMetric) -> [String: Any] {
-            var d: [String: Any] = ["label": m.label, "value": m.value]
-            if let f = m.fraction { d["fraction"] = (f * 1000).rounded() / 1000 }
-            return d
-        }
-        let results: [[String: Any]] = engine.results.filter { showEmpty || $0.card.hit || $0.failed }.map { r in
-            var d: [String: Any] = [
-                "key": r.key, "request": r.name, "ms": Int(r.ms.rounded()),
-                "summary": r.card.summary, "hit": r.card.hit, "failed": r.failed,
-                "metrics": r.card.metrics.map(metric), "decoded": r.card.decoded,
-                // 归一化坐标，左下角为原点（Vision 的约定）
-                "boxes": r.boxes.map { b in
-                    ["kind": b.kind.rawValue, "label": b.label,
-                     "x": (b.rect.minX * 1000).rounded() / 1000, "y": (b.rect.minY * 1000).rounded() / 1000,
-                     "width": (b.rect.width * 1000).rounded() / 1000, "height": (b.rect.height * 1000).rounded() / 1000] as [String: Any]
-                },
-            ]
+    func visionRecord(_ t: VisionTarget, _ engine: VisionEngine, ms: Double) -> [String: Any] {
+        var results: [String: Any] = [:]
+        for r in engine.results {
+            var d = r.data
+            d["ms"] = Int(r.ms.rounded())
+            if r.failed { d["error"] = r.card.summary }
             if raw { d["raw"] = r.detail }
-            return d
+            results[r.key] = d
         }
-        return ["file": item.name, "path": item.path, "highlights": engine.highlights.map(metric), "results": results]
+        return ["file": t.name, "path": t.path, "ms": Int(ms.rounded()),
+                "coordinates": "normalized 0-1, origin top-left", "results": results]
     }
 
     func printJSON(_ obj: Any) {
