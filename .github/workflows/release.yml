@@ -1,0 +1,37 @@
+name: Release
+
+# 推送 v1.0、v1.2.3 这样的标签时：编译、打包，并创建 GitHub Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version from tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" Info.plist
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Package
+        run: ditto -c -k --keepParent build/Lightbox.app "Lightbox-$VERSION.zip"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "Lightbox-$VERSION.zip" \
+            --title "Lightbox $VERSION" \
+            --generate-notes \
+            --notes "App 使用临时签名、没有公证。首次打开：右键点 Lightbox.app →「打开」，或运行 xattr -dr com.apple.quarantine Lightbox.app"

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Liquid Glass 等接口需要 macOS 26 SDK
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Lint Info.plist and translations
+        run: plutil -lint Info.plist Resources/*/*.strings
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Smoke test the command line
+        run: |
+          app=build/Lightbox.app/Contents/MacOS/Lightbox
+          "$app" help | head -3
+          "$app" help -AppleLanguages '(zh-Hans)' | head -1
+          # 未知命令必须以 64 退出
+          code=0; "$app" no-such-command || code=$?
+          test "$code" -eq 64
+
+      - name: Package
+        run: ditto -c -k --keepParent build/Lightbox.app Lightbox.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lightbox
+          path: Lightbox.zip
