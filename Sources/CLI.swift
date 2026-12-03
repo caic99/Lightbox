@@ -76,6 +76,7 @@ final class CLI {
         while i < args.count {
             let a = args[i]
             switch a {
+            case "--help", "-h": CLI.printHelp(); exit(0)   // lightbox info --help 等
             case "--json": json = true
             case "--raw": raw = true
             case "--pretty": pretty = true
