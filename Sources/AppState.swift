@@ -654,6 +654,5 @@ final class ZoomModel: ObservableObject {
 enum Zoom {
     static let min: CGFloat = 1
     static let max: CGFloat = 8
-    static let doubleClick: CGFloat = 2.5
     static func clamp(_ z: CGFloat) -> CGFloat { Swift.min(Swift.max(z, min), max) }
 }

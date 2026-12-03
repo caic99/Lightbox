@@ -242,7 +242,7 @@ struct ContentView: View {
             Button { state.closeViewer() } label: { Label("Back", systemImage: "chevron.left") }
                 .help(L("Back to all photos (Esc)"))
         }
-        // 照片区域窄的时候不放缩放滑块（⌘+ / ⌘−、双指捏合、连按两次照样能缩放），给标题和右边的按钮留位置
+        // 照片区域窄的时候不放缩放滑块（⌘+ / ⌘−、双指捏合照样能缩放），给标题和右边的按钮留位置
         if viewerToolbarWidth == .regular {
             if #available(macOS 26, *) {
                 // 返回按钮和缩放滑块是两个独立的玻璃控件（和「照片」一样）：滑块不用系统的共享胶囊，自己画一个
@@ -918,8 +918,6 @@ struct FullView: View {
     @State private var pinchAnchor: CGSize = .zero
     /// Zoom actually shown right now (committed zoom × live pinch).
     var z: CGFloat { Zoom.clamp(zoom * pinch) }
-    @State private var lastTap: Date?
-    @State private var pendingClose: DispatchWorkItem?
     @State private var container: CGSize = .zero
 
     init(item: PhotoItem, image: NSImage?, live: PhotoItem?, livePlaying: Binding<Bool>,
@@ -988,7 +986,7 @@ struct FullView: View {
             player = p
             p.play()
         }
-        .onDisappear { player?.pause(); pendingClose?.cancel() }
+        .onDisappear { player?.pause() }
     }
 
     /// Size of the image when fitted into the container (zoom = 1), leaving the margin around it.
@@ -1078,30 +1076,8 @@ struct FullView: View {
                 if holding { livePlaying = false; return }
                 if moved { return }
                 if NSEvent.modifierFlags.contains(.control) { return }   // ⌃-点击 = 右键菜单
-                let now = Date()
-                if let last = lastTap, now.timeIntervalSince(last) < 0.3 {
-                    // 双击
-                    pendingClose?.cancel()
-                    lastTap = nil
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        if zoom > 1 {
-                            zoom = 1
-                            offset = .zero
-                        } else {
-                            let z = Zoom.doubleClick
-                            // 让点到的位置留在鼠标下面：p' = c + (p - c)·z + o = p → o = (p - c)(1 - z)
-                            let c = CGPoint(x: container.width / 2, y: container.height / 2)
-                            zoom = z
-                            offset = clamped(CGSize(width: (v.location.x - c.x) * (1 - z),
-                                                    height: (v.location.y - c.y) * (1 - z)))
-                        }
-                    }
-                } else {
-                    lastTap = now
-                    let work = DispatchWorkItem { close() }
-                    pendingClose = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
-                }
+                // 单击直接返回，不等双击（大图不用双击缩放：⌘+ / ⌘−、双指捏合、缩放滑块都能缩放）
+                close()
             }
     }
 
