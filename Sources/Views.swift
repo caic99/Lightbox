@@ -621,9 +621,14 @@ struct PhoneFile: Transferable, Identifiable {
     let item: PhotoItem
     let lib: Library
     var id: ObjectIdentifier { item.id }
-    /// The name without its extension: the drop side always appends the exported type's preferred extension
-    /// (IMG_1.HEIC → IMG_1.heic, IMG_2.JPG → IMG_2.jpeg). The .data fallback keeps the full name.
-    var stem: String { (item.name as NSString).deletingPathExtension }
+    /// The drop side appends the exported type's preferred extension (IMG_1.HEIC → IMG_1.HEIC.heic), so strip the
+    /// extension only when it's one the type knows (IMG_1.HEIC → IMG_1.heic, IMG_2.JPG → IMG_2.jpeg). Types with no
+    /// extension of their own (camera RAW, plain data) append nothing and keep the full name (IMG_3.DNG).
+    func dropName(_ type: UTType) -> String {
+        let n = item.name as NSString
+        let known = type.tags[.filenameExtension] ?? []
+        return known.contains(n.pathExtension.lowercased()) ? n.deletingPathExtension : item.name
+    }
 
     func file() async throws -> SentTransferredFile {
         let url: URL? = await withCheckedContinuation { c in
@@ -635,25 +640,25 @@ struct PhoneFile: Transferable, Identifiable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .heic) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.heic) }
             .exportingCondition { $0.item.ext == "HEIC" }
         FileRepresentation(exportedContentType: .jpeg) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.jpeg) }
             .exportingCondition { ["JPG", "JPEG"].contains($0.item.ext) }
         FileRepresentation(exportedContentType: .png) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.png) }
             .exportingCondition { $0.item.ext == "PNG" }
         FileRepresentation(exportedContentType: .quickTimeMovie) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.quickTimeMovie) }
             .exportingCondition { $0.item.ext == "MOV" }
         FileRepresentation(exportedContentType: .mpeg4Movie) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.mpeg4Movie) }
             .exportingCondition { $0.item.ext == "MP4" }
         FileRepresentation(exportedContentType: .rawImage) { try await $0.file() }
-            .suggestedFileName { $0.stem }
+            .suggestedFileName { $0.dropName(.rawImage) }
             .exportingCondition { $0.item.ext == "DNG" }
         FileRepresentation(exportedContentType: .data) { try await $0.file() }
-            .suggestedFileName { $0.item.name }
+            .suggestedFileName { $0.dropName(.data) }
     }
 }
 
