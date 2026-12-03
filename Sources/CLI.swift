@@ -336,6 +336,11 @@ final class CLI {
             var t = Array(s.prefix(19))
             t[4] = "-"; t[7] = "-"; t[10] = "T"
             taken = String(t) + (m.takenOffset ?? "")
+        } else if let d = item.file.creationDate {
+            // 视频（以及没有 EXIF 拍摄时间的照片）：用手机记录的创建时间，按本机时区输出
+            let f = ISO8601DateFormatter()
+            f.timeZone = .current
+            taken = f.string(from: d)
         }
         return [
             "taken": taken,
@@ -346,7 +351,8 @@ final class CLI {
             "iso": m.iso ?? NSNull(), "exposureBias": n(m.exposureBias, 100),
             "latitude": n(m.latitude, 1_000_000), "longitude": n(m.longitude, 1_000_000),
             "altitude": n(m.altitude, 10),
-            "width": m.width ?? NSNull(), "height": m.height ?? NSNull(),
+            "width": m.width ?? (item.isVideo ? item.file.width : nil) ?? NSNull(),
+            "height": m.height ?? (item.isVideo ? item.file.height : nil) ?? NSNull(),
             "duration": item.isVideo ? n(item.file.duration, 1000) : NSNull(),
         ]
     }
