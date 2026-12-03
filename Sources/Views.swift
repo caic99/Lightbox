@@ -569,6 +569,9 @@ struct ItemMenu: View {
     var body: some View {
         if state.opened == nil {
             Button("Open") { state.open(item) }
+            if !state.selectMode {
+                Button("Select") { state.beginSelecting(with: item) }
+            }
         }
         Button("Show Info") { _ = state.contextTargets(for: item); state.setShowInfo(true) }
         Divider()

@@ -415,6 +415,13 @@ final class AppState: ObservableObject {
         anchorID = nil
     }
 
+    /// Context menu "Select": enter multi-select mode with this item checked (like the toolbar's Select, then a click).
+    func beginSelecting(with item: PhotoItem) {
+        withAnimation(.easeOut(duration: 0.15)) { selectMode = true }
+        withAnimation(Self.selectAnimation) { selection.insert(item.id) }
+        anchorID = item.id
+    }
+
     func click(_ item: PhotoItem) {
         let mods = NSEvent.modifierFlags
         if mods.contains(.shift), let a = anchorID,
