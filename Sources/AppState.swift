@@ -472,8 +472,22 @@ final class AppState: ObservableObject {
 
     // MARK: Zoom
 
-    func zoomIn() { withAnimation(.easeOut(duration: 0.15)) { zoom = Zoom.clamp(zoom * 1.5) } }
-    func zoomOut() { withAnimation(.easeOut(duration: 0.15)) { zoom = Zoom.clamp(zoom / 1.5) } }
+    /// ⌘+ / ⌘−: the opened photo, or the grid's thumbnail size when nothing is open.
+    func zoomIn() {
+        if openedID == nil { gridZoomIn(); return }
+        withAnimation(.easeOut(duration: 0.15)) { zoom = Zoom.clamp(zoom * 1.5) }
+    }
+    func zoomOut() {
+        if openedID == nil { gridZoomOut(); return }
+        withAnimation(.easeOut(duration: 0.15)) { zoom = Zoom.clamp(zoom / 1.5) }
+    }
+
+    // 主界面缩略图大小：−/+ 每次一档
+    static let thumbSizes: ClosedRange<Double> = 80...320
+    var canGridZoomIn: Bool { thumbSize < Self.thumbSizes.upperBound - 0.5 }
+    var canGridZoomOut: Bool { thumbSize > Self.thumbSizes.lowerBound + 0.5 }
+    func gridZoomIn() { withAnimation { thumbSize = min(Self.thumbSizes.upperBound, thumbSize * 1.25) } }
+    func gridZoomOut() { withAnimation { thumbSize = max(Self.thumbSizes.lowerBound, thumbSize / 1.25) } }
     func zoomToFit() { withAnimation(.easeOut(duration: 0.15)) { zoom = 1 } }
     func toggleInfo() { setShowInfo(!showInfo) }
 
@@ -562,11 +576,11 @@ final class AppState: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, self.handlesKeys else { return e }
             let mods = e.modifierFlags.intersection([.command, .option, .control])
-            if mods == .command, self.openedID != nil {
+            if mods == .command {
                 switch e.charactersIgnoringModifiers {
                 case "=", "+": self.zoomIn(); return nil
                 case "-": self.zoomOut(); return nil
-                case "0": self.zoomToFit(); return nil
+                case "0" where self.openedID != nil: self.zoomToFit(); return nil
                 default: return e
                 }
             }

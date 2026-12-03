@@ -118,14 +118,17 @@ struct ContentView: View {
             .labelsHidden()
             .help(L("Group by year, month or day (⌘1–⌘4)"))
         }
-        ToolbarItem(placement: .primaryAction) {
-            ToolbarSlider(value: $state.thumbSize, range: 80...320,
-                          minus: { withAnimation { state.thumbSize = max(80, state.thumbSize / 1.25) } },
-                          plus: { withAnimation { state.thumbSize = min(320, state.thumbSize * 1.25) } })
-                .help(L("Thumbnail Size"))
+        // 缩略图大小：− / + 两个按钮，共用一个胶囊（和「照片」一样）
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { state.gridZoomOut() } label: { Label("Zoom Out", systemImage: "minus") }
+                .help(L("Smaller thumbnails (⌘−)"))
+                .disabled(!state.canGridZoomOut)
+            Button { state.gridZoomIn() } label: { Label("Zoom In", systemImage: "plus") }
+                .help(L("Larger thumbnails (⌘+)"))
+                .disabled(!state.canGridZoomIn)
         }
         if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)   // 滑块单独一个胶囊，和「照片」一样
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             // 和「照片」一样的方形 / 原始比例切换按钮

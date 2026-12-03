@@ -24,6 +24,8 @@
 "Photos" = "照片";
 "Videos" = "视频";
 "Thumbnail Size" = "缩略图大小";
+"Smaller thumbnails (⌘−)" = "缩小缩略图（⌘−）";
+"Larger thumbnails (⌘+)" = "放大缩略图（⌘+）";
 "View Options" = "显示选项";
 "Show Edited Versions Only" = "只显示编辑后的照片";
 "Include Live Photo Videos When Exporting" = "导出时包含实况照片的视频";

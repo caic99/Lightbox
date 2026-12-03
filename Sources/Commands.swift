@@ -60,10 +60,10 @@ struct AppCommands: Commands {
             Divider()
             Button("Zoom In") { state.zoomIn() }
                 .keyboardShortcut("+")
-                .disabled(state.opened == nil || state.opened?.isVideo == true)
+                .disabled(state.opened == nil ? !state.canGridZoomIn : state.opened?.isVideo == true)
             Button("Zoom Out") { state.zoomOut() }
                 .keyboardShortcut("-")
-                .disabled(state.opened == nil || zoom.zoom <= 1)
+                .disabled(state.opened == nil ? !state.canGridZoomOut : zoom.zoom <= 1)
             Button("Zoom to Fit") { state.zoomToFit() }
                 .keyboardShortcut("0")
                 .disabled(state.opened == nil || zoom.zoom <= 1)
