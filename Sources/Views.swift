@@ -57,7 +57,9 @@ struct ContentView: View {
                     .padding(20)
             }
         }
-        // 信息面板开关的那一瞬间照片区域固定宽度、靠左，不跟着中间那一帧的宽度缩放（见 AppState.setShowInfo）
+        // 内容总是铺满照片区域（空白页的提示等才会居中）；信息面板开关的那一瞬间照片区域固定宽度、靠左，
+        // 不跟着中间那一帧的宽度缩放（见 AppState.setShowInfo）
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(width: state.frozenDetailWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(name: "detail")
@@ -76,7 +78,8 @@ struct ContentView: View {
         }
         .inspector(isPresented: Binding(get: { state.infoVisible }, set: { state.setShowInfo($0) })) {
             InfoWindowContent()
-                .inspectorColumnWidth(min: 260, ideal: AppState.inspectorWidth, max: 420)
+                // 最小宽度就是默认宽度：面板打开时不会比给它留出的位置窄，多出来的宽度不会让照片变大一下（闪）
+                .inspectorColumnWidth(min: AppState.inspectorWidth, ideal: AppState.inspectorWidth, max: 420)
         }
         // 打开大图时标题是拍摄时间和"第几张，共几张"，放在窗口标题的位置（靠左，空间不够时自己缩短），
         // 不占居中的位置，右边的按钮优先显示
