@@ -515,6 +515,15 @@ struct ThumbCell: View {
                     .padding(5)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            if item.isRAW {
+                // Same symbol as the sidebar's RAW filter
+                Image(systemName: Source.raw.icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+                    .padding(5)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
             Group {
                 if let d = item.durationText {
                     Text(verbatim: d).font(.caption2.weight(.semibold).monospacedDigit())
