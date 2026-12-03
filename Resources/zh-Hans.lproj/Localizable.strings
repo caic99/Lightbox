@@ -82,7 +82,8 @@
 "Unknown command: %@\nRun “lightbox help” for usage." = "未知命令：%@\n运行 lightbox help 查看用法。";
 "%@ needs a value" = "%@ 需要一个值";
 "%@ needs a positive number" = "%@ 需要正整数";
-"--since expects a date like YYYY-MM-DD" = "--since 的日期格式应为 YYYY-MM-DD";
+"%@ expects a date like YYYY-MM-DD, YYYY-MM or YYYY" = "%@ 的日期格式应为 YYYY-MM-DD、YYYY-MM 或 YYYY";
+"--month expects a month like YYYY-MM" = "--month 的格式应为 YYYY-MM";
 "Unknown option: %@" = "未知选项：%@";
 "Can’t find Lightbox.app" = "找不到 Lightbox.app";
 "No iPhone found. Connect it with a cable, tap “Trust This Computer”, and keep it unlocked." = "没有找到 iPhone。请用数据线连接，在手机上点「信任此电脑」并保持解锁。";
@@ -92,7 +93,7 @@
 "Shown:      %lld (edited versions replace their originals)" = "显示：    %lld（有编辑版的只显示编辑版）";
 "Live:       %lld Live Photos" = "实况：    %lld 张实况照片";
 "Total size: %@" = "总大小：  %@";
-"Name the files to copy, or pick them with --latest N / --since DATE" = "请指定文件名，或用 --latest N / --since DATE 选择要复制的照片";
+"Name the files to copy, or pick them with --latest N / --month YYYY-MM / --from DATE" = "请指定文件名，或用 --latest N / --month YYYY-MM / --from DATE 选择要复制的照片";
 "Can’t create folder %@: %@" = "无法创建文件夹 %1$@：%2$@";
 "%@ is not a folder" = "%@ 不是文件夹";
 "%@ Skipped %@ (already exists; use -f to overwrite)" = "%1$@ 跳过 %2$@（已存在，用 -f 覆盖）";
@@ -110,6 +111,8 @@
   lightbox list [选项]              列出照片和视频（新的在前）
   lightbox get NAME... [选项]       把原图复制到当前文件夹（或 -o 指定的文件夹）
   lightbox get --latest N [选项]    复制最新的 N 项
+  lightbox get --month 2025-03 --thumb -o 文件夹
+                                     把一个月的照片存成缩略图，保留 EXIF
   lightbox open NAME...             下载到临时文件夹，用默认 App 打开
   lightbox thumb NAME [-o FILE]     存储缩略图（JPEG，默认最长边 1024）
   lightbox vision NAME|FILE... [选项]
@@ -122,18 +125,22 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
 
 选项：
   -n, --limit N       只处理前 N 项
-      --since DATE    只要这一天（YYYY-MM-DD）及之后拍的
+      --month YYYY-MM 只要这个月拍的
+      --from DATE     只要这一天及之后拍的（YYYY、YYYY-MM 或 YYYY-MM-DD；也可以写 --since）
+      --to DATE       只要这一天及之前拍的（格式同上）
       --photos        只要照片
       --videos        只要视频
       --all           不隐藏任何项目（默认有编辑版时只显示编辑版）
       --live          get：同时复制实况照片的视频（.MOV）
-      --json          list / info 输出 JSON
+      --json          list / info 输出 JSON（list 是 JSON Lines，每项一行）
+      --meta          list：加上每项的 EXIF（相机、镜头、曝光、GPS 等），放在 \"meta\" 里；自动输出 JSON
+      --thumb         get：存缩略图（NAME.thumb.jpg）而不是原图，写入原图的 EXIF
   -o, --output PATH   get：输出文件夹；thumb：输出文件
       --only KEYS     vision：只运行这些识别，用逗号分隔（如 aesthetics,classify,text）
       --raw           vision：输出每项结果的全部字段
-      --pretty        vision：输出一个带缩进的 JSON 数组（默认是 JSON Lines，每张照片一行）
+      --pretty        list / vision：输出一个带缩进的 JSON 数组，而不是 JSON Lines
   -f, --force         覆盖已存在的文件
-      --size PX       thumb：缩略图最长边像素
+      --size PX       thumb、get --thumb：缩略图最长边像素（默认 1024）
 
 观片台只读取手机：不会导入到「照片」图库，也不会修改或删除手机上的任何内容。";
 
@@ -235,5 +242,6 @@ NAME 可以是文件名（IMG_9723.HEIC）、不带扩展名的名字（IMG_9723
 "lightbox vision needs macOS 26 or later." = "lightbox vision 需要 macOS 26 或更新版本。";
 "Name the photos to analyze" = "请指定要分析的照片";
 "Unknown request: %@. Choose from: %@" = "未知的识别项：%1$@。可选：%2$@";
+"[%lld/%lld] Reading %@…" = "[%1$lld/%2$lld] 正在读取 %3$@…";
 "[%lld/%lld] Analyzing %@…" = "[%1$lld/%2$lld] 正在分析 %3$@…";
 "[%lld/%lld] Failed %@: %@" = "[%1$lld/%2$lld] 失败 %3$@：%4$@";

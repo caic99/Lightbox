@@ -23,6 +23,8 @@ Browse the photos on a USB-connected iPhone without importing them — a macOS a
 lightbox info                    # 设备和照片数量
 lightbox list -n 20              # 最新 20 项
 lightbox get --latest 10 -o ~/Desktop/新照片
+lightbox list --month 2025-03 --meta                              # 这个月每张照片一行 JSON，带 EXIF 和 GPS
+lightbox get --from 2025-01 --to 2025-03 --thumb -o ~/Desktop/缩略图  # 只存缩略图，保留原图的 EXIF
 lightbox vision IMG_9723 | jq .results.aesthetics.overallScore   # 本机图像识别，输出 JSON
 lightbox vision ~/Desktop/*.jpg --only classify,text             # 每张照片一行（JSON Lines）
 lightbox help                    # 全部用法

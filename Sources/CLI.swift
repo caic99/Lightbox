@@ -32,7 +32,8 @@ final class CLI {
     // options
     var json = false
     var limit: Int?
-    var since: Date?
+    var from: Date?          // --from / --since / --month: taken on or after
+    var to: Date?            // --to / --month: taken before (exclusive)
     var filter = ItemFilter()
     var outDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     var outFile: String?
@@ -44,6 +45,8 @@ final class CLI {
     var only: Set<String>?   // vision: run only these requests
     var raw = false          // vision: include every field of every result
     var pretty = false       // vision: one indented JSON array instead of JSON Lines
+    var meta = false         // list: read each item's EXIF from the phone
+    var thumbs = false       // get: thumbnails (with the original's EXIF) instead of originals
     var missing = false   // some NAME didn't match → exit 1
 
     init(args: [String]) { self.args = args }
@@ -84,13 +87,16 @@ final class CLI {
             case "--latest":
                 guard let n = Int(value(a)), n > 0 else { CLI.fail(L("\(a) needs a positive number"), code: 64) }
                 latest = n
-            case "--since":
+            case "--since", "--from":
+                from = CLI.period(value(a), flag: a).start
+            case "--to":
+                to = CLI.period(value(a), flag: a).end
+            case "--month":
                 let s = value(a)
-                let f = DateFormatter()
-                f.locale = Locale(identifier: "en_US_POSIX")
-                f.dateFormat = "yyyy-MM-dd"
-                guard let d = f.date(from: s) else { CLI.fail(L("--since expects a date like YYYY-MM-DD"), code: 64) }
-                since = d
+                guard s.count == 7 else { CLI.fail(L("--month expects a month like YYYY-MM"), code: 64) }
+                (from, to) = CLI.period(s, flag: a)
+            case "--meta": meta = true
+            case "--thumb", "--thumbs": thumbs = true
             case "--live": live = true
             case "--photos": filter.kind = .photos
             case "--videos": filter.kind = .videos
@@ -111,6 +117,18 @@ final class CLI {
             }
             i += 1
         }
+    }
+
+    /// "2025" / "2025-03" / "2025-03-15" → that year / month / day, in local time. `end` is exclusive.
+    static func period(_ s: String, flag: String) -> (start: Date, end: Date) {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        let formats: [(String, Calendar.Component)] = [("yyyy-MM-dd", .day), ("yyyy-MM", .month), ("yyyy", .year)]
+        for (fmt, unit) in formats where s.count == fmt.count {
+            f.dateFormat = fmt
+            if let d = f.date(from: s), let end = Calendar.current.date(byAdding: unit, value: 1, to: d) { return (d, end) }
+        }
+        CLI.fail(L("\(flag) expects a date like YYYY-MM-DD, YYYY-MM or YYYY"), code: 64)
     }
 
     // MARK: run
@@ -171,10 +189,11 @@ final class CLI {
         exit(code == 0 && missing ? 1 : code)
     }
 
-    /// Items after filters / --since / --limit.
+    /// Items after filters / --from / --to / --limit.
     func selection() -> [PhotoItem] {
         var list = filter.apply(lib)
-        if let since { list = list.filter { $0.date >= since } }
+        if let from { list = list.filter { $0.date >= from } }
+        if let to { list = list.filter { $0.date < to } }
         if let latest { list = Array(list.prefix(latest)) }
         if let limit { list = Array(list.prefix(limit)) }
         return list
@@ -235,39 +254,107 @@ final class CLI {
 
     func list() {
         let items = names.isEmpty ? selection() : resolve(names)
-        if json {
-            let iso = ISO8601DateFormatter()
-            printJSON(items.map { i -> [String: Any] in
-                [
-                    "name": i.name,
-                    "path": i.path,
-                    "date": i.file.creationDate.map { iso.string(from: $0) } ?? NSNull(),
-                    "bytes": i.file.fileSize,
-                    "type": i.isVideo ? "video" : "photo",
-                    "width": i.file.width, "height": i.file.height,
-                    "live": lib.liveVideo(for: i)?.path ?? NSNull(),
-                    "original": lib.original(of: i)?.path ?? NSNull(),
-                ]
-            })
-        } else {
-            let df = DateFormatter()
-            df.dateFormat = "yyyy-MM-dd HH:mm"
-            for i in items {
-                let date = i.file.creationDate.map { df.string(from: $0) } ?? "                "
-                let size = ByteCountFormatter.string(fromByteCount: Int64(i.file.fileSize), countStyle: .file)
-                let pad = String(repeating: " ", count: max(0, 9 - size.count))
-                let kind = i.isVideo ? "video" : (lib.liveVideo(for: i) != nil ? "live " : "photo")
-                print("\(date)  \(pad)\(size)  \(kind)  \(i.path)")
-            }
+        if json || meta || pretty {
+            listJSON(items)
+            return
+        }
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        for i in items {
+            let date = i.file.creationDate.map { df.string(from: $0) } ?? "                "
+            let size = ByteCountFormatter.string(fromByteCount: Int64(i.file.fileSize), countStyle: .file)
+            let pad = String(repeating: " ", count: max(0, 9 - size.count))
+            let kind = i.isVideo ? "video" : (lib.liveVideo(for: i) != nil ? "live " : "photo")
+            print("\(date)  \(pad)\(size)  \(kind)  \(i.path)")
         }
         finish()
+    }
+
+    /// JSON Lines (one object per item) or, with --pretty, one array. --meta adds "meta" read off the phone, one item at a time.
+    func listJSON(_ items: [PhotoItem]) {
+        let iso = ISO8601DateFormatter()
+        let interactive = meta && isatty(STDERR_FILENO) != 0
+        var records: [[String: Any]] = []
+
+        func base(_ i: PhotoItem) -> [String: Any] {
+            [
+                "name": i.name,
+                "path": i.path,
+                "date": i.file.creationDate.map { iso.string(from: $0) } ?? NSNull(),
+                "bytes": i.file.fileSize,
+                "type": i.isVideo ? "video" : "photo",
+                "width": i.file.width, "height": i.file.height,
+                "live": lib.liveVideo(for: i)?.path ?? NSNull(),
+                "original": lib.original(of: i)?.path ?? NSNull(),
+            ]
+        }
+        func emit(_ r: [String: Any]) {
+            if pretty { records.append(r) } else { printLine(r) }
+        }
+        func next(_ k: Int) {
+            guard k < items.count else {
+                if pretty { printJSON(records) }
+                finish()
+            }
+            let i = items[k]
+            var r = base(i)
+            guard meta else { emit(r); next(k + 1); return }
+            if interactive { CLI.note(L("[\(k + 1)/\(items.count)] Reading \(i.path)…")) }
+            fetchProperties(i) { [self] props, err in
+                r["meta"] = metaRecord(i, props)
+                if let err { r["error"] = err }
+                emit(r)
+                next(k + 1)
+            }
+        }
+        next(0)
+    }
+
+    /// The original's ImageIO property dictionary, read off the phone without downloading the file. Calls back on main.
+    func fetchProperties(_ item: PhotoItem, done: @escaping ([CFString: Any]?, String?) -> Void) {
+        item.file.requestMetadataDictionary(options: nil) { dict, err in
+            let props = dict.map { d in
+                Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? String).map { ($0 as CFString, v) } })
+            }
+            DispatchQueue.main.async {
+                done(props, props == nil ? (err?.localizedDescription ?? L("Unknown error")) : nil)
+            }
+        }
+    }
+
+    /// Typed, fixed-shape metadata (null when unknown).
+    func metaRecord(_ item: PhotoItem, _ props: [CFString: Any]?) -> [String: Any] {
+        let m = props.map { MetaReader.photo(properties: $0) } ?? MediaMeta()
+        let exif = props?[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        func n(_ v: Double?, _ digits: Double = 1000) -> Any {
+            v.map { Decimal(($0 * digits).rounded()) / Decimal(digits) } ?? NSNull()
+        }
+        // 拍摄时间按相机记录的当地时间输出，带时区（如 2026-12-02T12:15:03+08:00）
+        var taken: Any = NSNull()
+        if let s = exif[kCGImagePropertyExifDateTimeOriginal] as? String, s.count >= 19 {
+            var t = Array(s.prefix(19))
+            t[4] = "-"; t[7] = "-"; t[10] = "T"
+            taken = String(t) + (m.takenOffset ?? "")
+        }
+        return [
+            "taken": taken,
+            "make": m.make ?? NSNull(), "model": m.model ?? NSNull(),
+            "lens": m.lens ?? NSNull(), "software": m.software ?? NSNull(),
+            "focalLength": n(m.focal, 100), "focalLength35mm": m.focal35 ?? NSNull(),
+            "aperture": n(m.aperture, 100), "exposureTime": n(m.exposure, 1_000_000),
+            "iso": m.iso ?? NSNull(), "exposureBias": n(m.exposureBias, 100),
+            "latitude": n(m.latitude, 1_000_000), "longitude": n(m.longitude, 1_000_000),
+            "altitude": n(m.altitude, 10),
+            "width": m.width ?? NSNull(), "height": m.height ?? NSNull(),
+            "duration": item.isVideo ? n(item.file.duration, 1000) : NSNull(),
+        ]
     }
 
     func get() {
         let items: [PhotoItem]
         if !names.isEmpty { items = resolve(names) }
-        else if latest != nil || since != nil || limit != nil { items = selection() }
-        else { CLI.fail(L("Name the files to copy, or pick them with --latest N / --since DATE"), code: 64) }
+        else if latest != nil || from != nil || to != nil || limit != nil { items = selection() }
+        else { CLI.fail(L("Name the files to copy, or pick them with --latest N / --month YYYY-MM / --from DATE"), code: 64) }
         if items.isEmpty { finish(1) }
 
         var isDir: ObjCBool = false
@@ -277,8 +364,47 @@ final class CLI {
         } else if !isDir.boolValue {
             CLI.fail(L("\(outDir.path) is not a folder"))
         }
+        if thumbs { exportThumbs(items, to: outDir); return }
         download(live ? lib.withLiveVideos(items) : items, to: outDir) { [weak self] result in
             self?.finish(result.failed.isEmpty ? 0 : 1)
+        }
+    }
+
+    /// get --thumb: NAME.thumb.jpg for each item, longest side --size, with the original's EXIF.
+    func exportThumbs(_ items: [PhotoItem], to dir: URL) {
+        var used = Set<String>()
+        var failed = false
+        func next(_ k: Int) {
+            guard k < items.count else { finish(failed ? 1 : 0) }
+            let item = items[k], tag = "[\(k + 1)/\(items.count)]"
+            let stem = (item.name as NSString).deletingPathExtension
+            var fileName = "\(stem).thumb.jpg", n = 2
+            while !used.insert(fileName.uppercased()).inserted { fileName = "\(stem) (\(n)).thumb.jpg"; n += 1 }
+            let dst = dir.appendingPathComponent(fileName)
+            if FileManager.default.fileExists(atPath: dst.path) && !force {
+                CLI.note(L("\(tag) Skipped \(fileName) (already exists; use -f to overwrite)"))
+                next(k + 1); return
+            }
+            writeThumb(item, to: dst) { err in
+                if let err { failed = true; CLI.note(L("\(tag) Failed \(item.path): \(err)")) }
+                else { print(dst.path); CLI.note("\(tag) \(item.path)") }
+                next(k + 1)
+            }
+        }
+        next(0)
+    }
+
+    /// Thumbnail from the phone + the original's metadata → JPEG file. Calls back on main with an error message, or nil.
+    func writeThumb(_ item: PhotoItem, to dst: URL, done: @escaping (String?) -> Void) {
+        item.file.requestThumbnailData(options: [.imageSourceThumbnailMaxPixelSize: thumbSize]) { [self] data, err in
+            DispatchQueue.main.async { [self] in
+                guard let data else { done(L("Couldn’t get the thumbnail: \(err?.localizedDescription ?? L("Unknown error"))")); return }
+                let finish = { (props: [CFString: Any]?) in
+                    let jpeg = MetaReader.thumbnailJPEG(data, original: props, date: item.file.creationDate) ?? data
+                    do { try jpeg.write(to: dst); done(nil) } catch { done(error.localizedDescription) }
+                }
+                if item.isVideo { finish(nil) } else { fetchProperties(item) { props, _ in finish(props) } }
+            }
         }
     }
 
@@ -319,13 +445,10 @@ final class CLI {
         if FileManager.default.fileExists(atPath: dst.path) && !force {
             CLI.fail(L("\(dst.path) already exists; use -f to overwrite"))
         }
-        item.file.requestThumbnailData(options: [.imageSourceThumbnailMaxPixelSize: thumbSize]) { data, err in
-            DispatchQueue.main.async {
-                guard let data else { CLI.fail(L("Couldn’t get the thumbnail: \(err?.localizedDescription ?? L("Unknown error"))")) }
-                do { try data.write(to: dst) } catch { CLI.fail(error.localizedDescription) }
-                print(dst.path)
-                self.finish()
-            }
+        writeThumb(item, to: dst) { err in
+            if let err { CLI.fail(err) }
+            print(dst.path)
+            self.finish()
         }
     }
 
@@ -428,6 +551,14 @@ final class CLI {
         }
         return ["file": t.name, "path": t.path, "ms": Int(ms.rounded()),
                 "coordinates": "normalized 0-1, origin top-left", "results": results]
+    }
+
+    /// One compact JSON object per line, flushed (JSON Lines).
+    func printLine(_ obj: Any) {
+        guard let d = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let s = String(data: d, encoding: .utf8) else { CLI.fail(L("JSON encoding failed")) }
+        print(s)
+        fflush(stdout)
     }
 
     func printJSON(_ obj: Any) {

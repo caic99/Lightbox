@@ -7,6 +7,8 @@ Usage:
   lightbox list [options]           List photos and videos (newest first)
   lightbox get NAME... [options]    Copy originals to the current folder (or -o FOLDER)
   lightbox get --latest N [options] Copy the newest N items
+  lightbox get --month 2025-03 --thumb -o FOLDER
+                                     Copy a month’s photos as thumbnails, with their EXIF
   lightbox open NAME...             Download to a temporary folder and open with the default app
   lightbox thumb NAME [-o FILE]     Save a thumbnail (JPEG, longest side 1024 by default)
   lightbox vision NAME|FILE... [options]
@@ -19,17 +21,21 @@ that name), or FOLDER/NAME (202611_a/IMG_9723.HEIC). Case doesn’t matter.
 
 Options:
   -n, --limit N       Only the first N items
-      --since DATE    Only items taken on or after DATE (YYYY-MM-DD)
+      --month YYYY-MM Only items taken in that month
+      --from DATE     Only items taken on or after DATE (YYYY, YYYY-MM or YYYY-MM-DD; --since works too)
+      --to DATE       Only items taken up to and including DATE (same formats)
       --photos        Photos only
       --videos        Videos only
       --all           Hide nothing (by default an edited version replaces its original)
       --live          get: also copy each Live Photo’s video (.MOV)
-      --json          JSON output for list / info
+      --json          JSON output for list / info (list: JSON Lines, one object per item)
+      --meta          list: add each item’s EXIF (camera, lens, exposure, GPS…) as \"meta\"; implies --json
+      --thumb         get: save thumbnails (NAME.thumb.jpg) instead of originals, with the original’s EXIF
   -o, --output PATH   get: output folder; thumb: output file
       --only KEYS     vision: only these requests, comma-separated (e.g. aesthetics,classify,text)
       --raw           vision: include every field of every result
-      --pretty        vision: one indented JSON array (default: JSON Lines, one object per photo)
+      --pretty        list / vision: one indented JSON array instead of JSON Lines
   -f, --force         Overwrite existing files
-      --size PX       thumb: longest side in pixels
+      --size PX       thumb, get --thumb: longest side in pixels (default 1024)
 
 Lightbox only reads from the iPhone. Nothing is imported into Photos, and nothing on the phone is changed or deleted.";

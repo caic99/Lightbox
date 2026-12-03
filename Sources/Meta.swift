@@ -10,9 +10,20 @@ enum MetaReader {
     static var locale: Locale { appLocale }
 
     static func photo(_ url: URL) -> MediaMeta {
-        var m = MediaMeta()
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return m }
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return MediaMeta() }
+        var m = photo(properties: p)
+        // HDR photo = has an HDR gain map (Apple's own, or the ISO 21496-1 one)
+        m.isHDR = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+        if !m.isHDR, #available(macOS 15.0, *) {
+            m.isHDR = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+        }
+        return m
+    }
+
+    /// From an ImageIO property dictionary (a file's, or the one ImageCaptureCore reads off the phone).
+    static func photo(properties p: [CFString: Any]) -> MediaMeta {
+        var m = MediaMeta()
         let exif = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         let tiff = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         let gps = p[kCGImagePropertyGPSDictionary] as? [CFString: Any] ?? [:]
@@ -32,12 +43,6 @@ enum MetaReader {
         m.exposure = exif[kCGImagePropertyExifExposureTime] as? Double
         m.iso = (exif[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first
         m.exposureBias = exif[kCGImagePropertyExifExposureBiasValue] as? Double
-
-        // HDR photo = has an HDR gain map (Apple's own, or the ISO 21496-1 one)
-        m.isHDR = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
-        if !m.isHDR, #available(macOS 15.0, *) {
-            m.isHDR = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
-        }
 
         if let s = exif[kCGImagePropertyExifDateTimeOriginal] as? String {
             let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String
@@ -156,5 +161,52 @@ enum MetaReader {
     static func fourCC(_ c: FourCharCode) -> String {
         let bytes = [24, 16, 8, 0].map { UInt8((c >> $0) & 0xff) }
         return String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) ?? "\(c)"
+    }
+}
+
+// MARK: - Thumbnails with the original's metadata
+
+extension MetaReader {
+    /// Re-encodes a thumbnail from the phone as JPEG with the original's EXIF / TIFF / GPS metadata
+    /// (the phone's own thumbnails carry none), so other apps see when, where and with what it was taken.
+    /// `original` is the original's ImageIO property dictionary, if known; `date` fills in when it has no capture date.
+    static func thumbnailJPEG(_ data: Data, original: [CFString: Any]?, date: Date?, quality: Double = 0.9) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(src) > 0 else { return nil }
+        let own = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+
+        var props: [CFString: Any] = [:]
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary, kCGImagePropertyGPSDictionary,
+                    kCGImagePropertyExifAuxDictionary, kCGImagePropertyIPTCDictionary] {
+            if let d = original?[key] { props[key] = d }
+        }
+
+        var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        // 尺寸改成缩略图自己的；主体区域等坐标是相对原图的，去掉
+        exif[kCGImagePropertyExifPixelXDimension] = own[kCGImagePropertyPixelWidth]
+        exif[kCGImagePropertyExifPixelYDimension] = own[kCGImagePropertyPixelHeight]
+        exif.removeValue(forKey: kCGImagePropertyExifSubjectArea)
+        if exif[kCGImagePropertyExifDateTimeOriginal] == nil, let date {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            exif[kCGImagePropertyExifDateTimeOriginal] = f.string(from: date)
+            f.dateFormat = "xxx"
+            exif[kCGImagePropertyExifOffsetTimeOriginal] = f.string(from: date)
+        }
+        props[kCGImagePropertyExifDictionary] = exif
+
+        // 手机给的缩略图已经是正的
+        var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        tiff[kCGImagePropertyTIFFOrientation] = 1
+        tiff.removeValue(forKey: kCGImagePropertyTIFFTileWidth)    // HEIC 的分块大小，对 JPEG 没意义
+        tiff.removeValue(forKey: kCGImagePropertyTIFFTileLength)
+        props[kCGImagePropertyTIFFDictionary] = tiff
+        props[kCGImagePropertyOrientation] = 1
+        props[kCGImageDestinationLossyCompressionQuality] = quality
+
+        let out = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImageFromSource(dst, src, 0, props as CFDictionary)
+        return CGImageDestinationFinalize(dst) ? out as Data : nil
     }
 }
