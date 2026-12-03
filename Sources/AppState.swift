@@ -113,6 +113,9 @@ final class AppState: ObservableObject {
             // 记下选中项的稳定标识（文件夹/文件名 + 拍摄时间）。设备断开时照片列表会清空、
             // 重新连接后照片对象会重建，靠这个把之前的选择恢复回来。
             if !lib.items.isEmpty { selectionKeys = Set(lib.items.filter { selection.contains($0.id) }.map(Self.key)) }
+            // 信息面板记住最后选中的那张：多选时显示最新加进来的
+            let added = selection.subtracting(oldValue)
+            if added.count == 1 { lastInspectedID = added.first }
         }
     }
     /// Multi-select mode: clicks toggle selection, thumbnails show a circle in the corner.
@@ -121,7 +124,15 @@ final class AppState: ObservableObject {
     private var selectionKeys = Set<String>()
     private static func key(_ i: PhotoItem) -> String { "\(i.path)|\(Int(i.date.timeIntervalSince1970))" }
     private var anchorID: ObjectIdentifier?
-    @Published var openedID: ObjectIdentifier? { didSet { if openedID != oldValue { zoom = 1 } } }
+    @Published var openedID: ObjectIdentifier? {
+        didSet {
+            if openedID != oldValue { zoom = 1 }
+            if let openedID { lastInspectedID = openedID }
+        }
+    }
+    /// The photo the info panel showed last; it keeps showing it after returning to the grid,
+    /// when nothing is selected, or with several photos selected.
+    @Published private var lastInspectedID: ObjectIdentifier?
     /// Zoom lives in its own small object: changing it (slider, pinch) only redraws the viewer,
     /// the zoom slider and the menu — not the whole window and the 10,000-photo grid underneath.
     let zoomModel = ZoomModel()
@@ -143,23 +154,22 @@ final class AppState: ObservableObject {
     /// Debug only: `LB_SELECT_MODE=1` starts in multi-select mode with two items selected (screenshot checks).
     static var debugSelectMode = ProcessInfo.processInfo.environment["LB_SELECT_MODE"] != nil
     private weak var window: NSWindow?
+    private var inspectorSeparator: InspectorToolbarSeparator?
 
     /// Called once the main window exists.
     func attach(window: NSWindow) {
         guard self.window == nil else { return }
         self.window = window
-        lastInfoVisible = infoVisible
-        // 信息面板也可能因为选中变化而出现 / 消失：值更新后（下一轮 runloop）同步窗口宽度
-        objectWillChange.receive(on: RunLoop.main)
-            .sink { [weak self] in self?.syncWindowForInfo() }
-            .store(in: &cancellables)
+        // 让右侧按钮停在照片区域的右边缘，而不是信息面板上方（见 InspectorToolbar.swift）
+        DispatchQueue.main.async { self.inspectorSeparator = InspectorToolbarSeparator(window: window) }
     }
 
     // MARK: Info inspector: widen the window instead of squeezing the photos
 
     static let inspectorWidth: CGFloat = 300
-    var infoVisible: Bool { showInfo && inspected != nil }
-    private var lastInfoVisible = false
+    /// The inspector follows only the Info setting, not what is open or selected: it stays put when a
+    /// photo is closed (showing the last photo it showed), so the window keeps its layout.
+    var infoVisible: Bool { showInfo }
     /// How much the window was widened / moved left for the inspector, to undo it when it closes.
     private var grewBy: CGFloat = 0
     private var shiftedBy: CGFloat = 0
@@ -168,49 +178,56 @@ final class AppState: ObservableObject {
     /// so the photo area keeps its size; otherwise the inspector takes space from the photos.
     func setShowInfo(_ on: Bool) {
         guard on != showInfo else { return }
-        let willBeVisible = on && inspected != nil
-        if willBeVisible != infoVisible, resizeWindow(forInfo: willBeVisible) {
-            // 窗口已经同步加宽 / 收窄：面板直接出现，不做动画，照片区域不会变形
+        if let resize = windowResize(forInfo: on), let item = inspectorSeparator?.inspectorItem {
+            // 窗口大小要和面板出现 / 消失画在同一帧里，照片才不会动。SwiftUI 改面板是在之后的一两帧里
+            // 交给 AppKit 分栏视图做的，这时就改窗口会先画出一帧「窗口变了、面板还没变」。所以这里直接把
+            // 分栏里的面板收起 / 展开，和改窗口大小放在同一次调用里；SwiftUI 之后再设同样的值，什么也不会变。
             var tr = Transaction()
             tr.disablesAnimations = true
             withTransaction(tr) { showInfo = on }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0
+                ctx.allowsImplicitAnimation = false
+                item.isCollapsed = !on
+                resize()
+            }
         } else {
             withAnimation { showInfo = on }
         }
-        lastInfoVisible = infoVisible
     }
 
-    private func syncWindowForInfo() {
-        let v = infoVisible
-        guard v != lastInfoVisible else { return }
-        lastInfoVisible = v
-        _ = resizeWindow(forInfo: v)
-    }
-
-    /// Returns true if the window was resized to make room for (or give back) the inspector.
-    @discardableResult
-    private func resizeWindow(forInfo visible: Bool) -> Bool {
-        guard let w = window, !w.styleMask.contains(.fullScreen) else { return false }
+    /// How to resize the window to make room for (or give back) the inspector, or nil if it shouldn't be.
+    /// The returned closure is run together with collapsing / expanding the inspector pane (see setShowInfo).
+    private func windowResize(forInfo visible: Bool) -> (() -> Void)? {
+        guard let w = window, !w.styleMask.contains(.fullScreen) else { return nil }
         var f = w.frame
         if visible {
-            guard let vf = w.screen?.visibleFrame else { return false }
-            let add = Self.inspectorWidth
-            guard f.width + add <= vf.width else { return false }   // 屏幕放不下：让面板挤占照片区域
+            guard let vf = w.screen?.visibleFrame else { return nil }
+            // 按面板打开后的实际宽度加宽（分栏视图会还原它上次的宽度，不一定是 300），
+            // 和关闭时减掉的宽度一致，反复开关窗口不会越来越宽
+            let add = inspectorSeparator?.paneWidth ?? Self.inspectorWidth
+            guard f.width + add <= vf.width else { return nil }   // 屏幕放不下：让面板挤占照片区域
             let old = f
             f.size.width += add
             if f.maxX > vf.maxX { f.origin.x = vf.maxX - f.width }  // 右边不够就整体往左挪
-            w.setFrame(f, display: true, animate: false)
-            grewBy = add
-            shiftedBy = old.minX - f.minX
-            return true
+            return { [self] in
+                w.setFrame(f, display: false, animate: false)
+                grewBy = add
+                shiftedBy = old.minX - f.minX
+            }
         } else {
-            guard grewBy > 0 else { return false }
-            f.size.width = max(w.minSize.width, f.width - grewBy)
+            // 关闭时总是收窄窗口，宽度按面板实际宽度（用户可能拖过），照片区域保持原样、不会变大。
+            // 打开时没能加宽（屏幕放不下）或是带着面板启动的，也一样收窄。
+            let remove = inspectorSeparator?.paneWidth ?? (grewBy > 0 ? grewBy : Self.inspectorWidth)
+            let width = max(w.minSize.width, f.width - remove)
+            guard width < f.width else { return nil }
+            f.size.width = width
             f.origin.x += shiftedBy
-            w.setFrame(f, display: true, animate: false)
-            grewBy = 0
-            shiftedBy = 0
-            return true
+            return { [self] in
+                w.setFrame(f, display: false, animate: false)
+                grewBy = 0
+                shiftedBy = 0
+            }
         }
     }
 
@@ -292,6 +309,8 @@ final class AppState: ObservableObject {
     var selectedItems: [PhotoItem] { visible.filter { selection.contains($0.id) } }
     /// What the inspector shows: the open photo, or the single selected one.
     var inspected: PhotoItem? { opened ?? (selection.count == 1 ? selectedItems.first : nil) }
+    /// What the info panel shows: the inspected photo, or else the last one it showed (if still listed).
+    var infoItem: PhotoItem? { inspected ?? lastInspectedID.flatMap { id in visible.first { $0.id == id } } }
     /// What menu commands act on.
     var targets: [PhotoItem] { opened.map { [$0] } ?? selectedItems }
 
@@ -311,7 +330,8 @@ final class AppState: ObservableObject {
         if Self.debugSelectMode, lib.ready, visible.count > 2 {
             Self.debugSelectMode = false
             selectMode = true
-            selection = [visible[0].id, visible[2].id]
+            selection = [visible[0].id]
+            selection.insert(visible[2].id)   // 一张一张选，和点击一样（信息面板显示后选的那张）
         }
         // LB_OPEN_FIRST=1 打开第一张照片；LB_OPEN_FIRST=IMG_1234.PNG 打开指定文件
         let wanted = ProcessInfo.processInfo.environment["LB_OPEN_FIRST"]
@@ -603,7 +623,7 @@ final class AppState: ObservableObject {
                 case 53:                                                // Esc：先退出多选模式，再取消选择
                     if self.selectMode { self.selectMode = false } else { self.deselectAll() }
                     return nil
-                case 34: if self.inspected != nil { self.toggleInfo() }; return nil
+                case 34: self.toggleInfo(); return nil
                 default: return e
                 }
             }

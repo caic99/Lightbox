@@ -12,6 +12,13 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lib: Library
+    /// How much fits in the grid toolbar. Narrower photo area: the Years / Months / Days picker shrinks
+    /// to a menu (compact), then thumbnail size and aspect move into it too (tight), so Select / Info /
+    /// Export / Share stay in the toolbar instead of the » overflow.
+    enum ToolbarWidth { case regular, compact, tight }
+    @State private var toolbarWidth = ToolbarWidth.regular
+    /// Same for the photo viewer's toolbar: compact drops the zoom slider, tight also shortens the date.
+    @State private var viewerToolbarWidth = ToolbarWidth.regular
 
     var body: some View {
         NavigationSplitView {
@@ -52,21 +59,34 @@ struct ContentView: View {
         .coordinateSpace(name: "detail")
         .background(GeometryReader { g in
             Color.clear
-                .onAppear { state.detailBounds = CGRect(origin: .zero, size: g.size) }
-                .onChange(of: g.size) { state.detailBounds = CGRect(origin: .zero, size: g.size) }
+                .onAppear { sizeChanged(g.size) }
+                .onChange(of: g.size) { sizeChanged(g.size) }
         })
         .background(WindowAccessor { state.attach(window: $0) })
-        .inspector(isPresented: Binding(get: { state.infoVisible }, set: { state.setShowInfo($0) })) {
-            InfoWindowContent()
-                .inspectorColumnWidth(min: 260, ideal: AppState.inspectorWidth, max: 420)
-        }
-        // 打开大图时标题改在工具栏正中显示（见 viewerToolbar）
-        .navigationTitle(opened != nil ? "" : (state.source == .all ? (lib.deviceName ?? L("Lightbox")) : state.source.title))
-        .navigationSubtitle(opened != nil ? "" : subtitle)
+        // 工具栏挂在照片区域上（.inspector 之前）：打开信息面板时，右侧按钮停在照片区域的右上角，
+        // 不跑到面板上方
         .toolbar {
             // 空白页（没连接设备 / 没有照片）不显示筛选和右侧按钮
             if let opened { viewerToolbar(opened) } else if !state.visible.isEmpty { gridToolbar }
         }
+        .inspector(isPresented: Binding(get: { state.infoVisible }, set: { state.setShowInfo($0) })) {
+            InfoWindowContent()
+                .inspectorColumnWidth(min: 260, ideal: AppState.inspectorWidth, max: 420)
+        }
+        // 打开大图时标题是拍摄时间和"第几张，共几张"，放在窗口标题的位置（靠左，空间不够时自己缩短），
+        // 不占居中的位置，右边的按钮优先显示
+        .navigationTitle(opened.map(viewerTitle) ?? (state.source == .all ? (lib.deviceName ?? L("Lightbox")) : state.source.title))
+        .navigationSubtitle(opened.map(viewerSubtitle) ?? subtitle)
+    }
+
+    func sizeChanged(_ size: CGSize) {
+        state.detailBounds = CGRect(origin: .zero, size: size)
+        // 网格工具栏（标题 + 年月日分段控件 + 7 个按钮）要的位置多；单张查看的工具栏（返回、缩放滑块、日期、
+        // 3 个按钮）少得多，分开算，有位置就尽量都显示
+        let w: ToolbarWidth = size.width >= 820 ? .regular : size.width >= 620 ? .compact : .tight
+        if w != toolbarWidth { toolbarWidth = w }
+        let v: ToolbarWidth = size.width >= 640 ? .regular : size.width >= 440 ? .compact : .tight
+        if v != viewerToolbarWidth { viewerToolbarWidth = v }
     }
 
     @ViewBuilder var emptyState: some View {
@@ -110,44 +130,81 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     var gridToolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Picker("Show", selection: $state.grouping) {
-                ForEach(Grouping.allCases, id: \.self) { g in Text(verbatim: g.title).tag(g) }
+        // 照片区域窄的时候，先把年 / 月 / 日分段控件收成一个菜单；再窄，缩略图大小和方形切换也收进这个菜单。
+        // 右边的选择、信息、导出、共享按钮始终留在工具栏里，不进 » 溢出菜单。
+        if toolbarWidth == .regular {
+            ToolbarItem(placement: .principal) {
+                Picker("Show", selection: $state.grouping) {
+                    ForEach(Grouping.allCases, id: \.self) { g in Text(verbatim: g.title).tag(g) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help(L("Group by year, month or day (⌘1–⌘4)"))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .help(L("Group by year, month or day (⌘1–⌘4)"))
-        }
-        // 缩略图大小：− / + 两个按钮，共用一个胶囊（和「照片」一样）
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { state.gridZoomOut() } label: { Label("Zoom Out", systemImage: "minus") }
-                .help(L("Smaller thumbnails (⌘−)"))
-                .disabled(!state.canGridZoomOut)
-            Button { state.gridZoomIn() } label: { Label("Zoom In", systemImage: "plus") }
-                .help(L("Larger thumbnails (⌘+)"))
-                .disabled(!state.canGridZoomIn)
-        }
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            // 和「照片」一样的方形 / 原始比例切换按钮
-            // 普通按钮（不是高亮开关），图标表示当前状态：方形时箭头向外，原始比例时箭头向内
-            Button { withAnimation(AppState.aspectAnimation) { state.aspectGrid.toggle() } } label: {
-                Label("Toggle Aspect Ratio",
-                      systemImage: state.aspectGrid ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward")
+        } else {
+            // 收成菜单后靠右，和右边的按钮排在一起
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Picker("Show", selection: $state.grouping) {
+                        ForEach(Grouping.allCases, id: \.self) { g in Text(verbatim: g.title).tag(g) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    if toolbarWidth == .tight {
+                        Divider()
+                        Button { state.gridZoomIn() } label: { Label("Zoom In", systemImage: "plus") }
+                            .disabled(!state.canGridZoomIn)
+                        Button { state.gridZoomOut() } label: { Label("Zoom Out", systemImage: "minus") }
+                            .disabled(!state.canGridZoomOut)
+                        Divider()
+                        Toggle(isOn: Binding(get: { !state.aspectGrid },
+                                             set: { v in withAnimation(AppState.aspectAnimation) { state.aspectGrid = !v } })) {
+                            Text("Show Thumbnails as Squares")
+                        }
+                    }
+                } label: {
+                    Label(state.grouping.title, systemImage: "calendar")
+                }
+                .help(L("Group by year, month or day (⌘1–⌘4)"))
             }
-            .help(L("Show thumbnails as square or in full aspect ratio"))
-            Button { state.toggleInfo() } label: { Label("Info", systemImage: "info.circle") }
-                .help(L("Show or hide info (⌘I)"))
-                .disabled(state.inspected == nil)
-            // 多选模式开关，放在「信息」右边。勾形：空心 = 进入多选模式，实心 = 完成（退出，保留选中）
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+        }
+        if toolbarWidth != .tight {
+            // 缩略图大小：− / + 两个按钮，共用一个胶囊（和「照片」一样）
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { state.gridZoomOut() } label: { Label("Zoom Out", systemImage: "minus") }
+                    .help(L("Smaller thumbnails (⌘−)"))
+                    .disabled(!state.canGridZoomOut)
+                Button { state.gridZoomIn() } label: { Label("Zoom In", systemImage: "plus") }
+                    .help(L("Larger thumbnails (⌘+)"))
+                    .disabled(!state.canGridZoomIn)
+            }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if toolbarWidth != .tight {
+                // 和「照片」一样的方形 / 原始比例切换按钮
+                // 普通按钮（不是高亮开关），图标表示当前状态：方形时箭头向外，原始比例时箭头向内
+                Button { withAnimation(AppState.aspectAnimation) { state.aspectGrid.toggle() } } label: {
+                    Label("Toggle Aspect Ratio",
+                          systemImage: state.aspectGrid ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward")
+                }
+                .help(L("Show thumbnails as square or in full aspect ratio"))
+            }
+            // 多选模式开关，放在「信息」左边。勾形：空心 = 进入多选模式，实心 = 完成（退出，保留选中）
             Button { withAnimation(.easeOut(duration: 0.15)) { state.selectMode.toggle() } } label: {
                 Label(state.selectMode ? "Done" : "Select",
                       systemImage: state.selectMode ? "checkmark.circle.fill" : "checkmark.circle")
                     .contentTransition(.symbolEffect(.replace))
             }
             .help(state.selectMode ? L("Done") : L("Select multiple items"))
+            // 信息 / 导出 / 共享放在最右边，顺序和单张预览的工具栏一致，打开大图再返回时这三个按钮不动
+            Button { state.toggleInfo() } label: { Label("Info", systemImage: "info.circle") }
+                .help(L("Show or hide info (⌘I)"))
             Button { state.export(state.selectedItems) } label: { Label("Export…", systemImage: "square.and.arrow.down.on.square") }
                 .help(L("Export the selected items to a folder"))
                 .disabled(state.selection.isEmpty || state.exporting != nil)
@@ -157,17 +214,16 @@ struct ContentView: View {
         }
     }
 
-    func viewerTitle(_ item: PhotoItem) -> some View {
-        VStack(spacing: 1) {
-            Text(verbatim: item.date.formatted(Date.FormatStyle(date: .long, time: .standard).locale(appLocale)))
-                .font(.headline)
-            let pos = (state.visible.firstIndex { $0.id == item.id } ?? 0) + 1
-            Text(verbatim: L("\(pos) of \(state.visible.count)"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .lineLimit(1)
-        .fixedSize()
+    func viewerTitle(_ item: PhotoItem) -> String {
+        // 窄的时候用短一点的日期时间
+        let style = viewerToolbarWidth != .tight ? Date.FormatStyle(date: .long, time: .standard)
+                                             : Date.FormatStyle(date: .abbreviated, time: .shortened)
+        return item.date.formatted(style.locale(appLocale))
+    }
+
+    func viewerSubtitle(_ item: PhotoItem) -> String {
+        let pos = (state.visible.firstIndex { $0.id == item.id } ?? 0) + 1
+        return L("\(pos) of \(state.visible.count)")
     }
 
     @ToolbarContentBuilder
@@ -176,28 +232,23 @@ struct ContentView: View {
             Button { state.closeViewer() } label: { Label("Back", systemImage: "chevron.left") }
                 .help(L("Back to all photos (Esc)"))
         }
-        if #available(macOS 26, *) {
-            // 返回按钮和缩放滑块是两个独立的玻璃控件（和「照片」一样）：滑块不用系统的共享胶囊，自己画一个
-            ToolbarItem(placement: .navigation) {
-                ZoomSlider().disabled(item.isVideo)
-                    .padding(.horizontal, 8)
-                    .frame(height: 36)
-                    .glassEffect(.regular, in: Capsule())
-                    .padding(.leading, 8)
-            }
-            .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) {
-                ZoomSlider().disabled(item.isVideo)
-            }
-        }
-        // 标题居中：日期时间，下面是"第几张，共几张"
-        if #available(macOS 26, *) {
-            // 标题不要玻璃胶囊背景（和「照片」一样是纯文字），也不会被胶囊裁掉
-            ToolbarItem(placement: .principal) { viewerTitle(item) }
+        // 照片区域窄的时候不放缩放滑块（⌘+ / ⌘−、双指捏合、连按两次照样能缩放），给标题和右边的按钮留位置
+        if viewerToolbarWidth == .regular {
+            if #available(macOS 26, *) {
+                // 返回按钮和缩放滑块是两个独立的玻璃控件（和「照片」一样）：滑块不用系统的共享胶囊，自己画一个
+                ToolbarItem(placement: .navigation) {
+                    ZoomSlider().disabled(item.isVideo)
+                        .padding(.horizontal, 8)
+                        .frame(height: 36)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.leading, 8)
+                }
                 .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { viewerTitle(item) }
+            } else {
+                ToolbarItem(placement: .navigation) {
+                    ZoomSlider().disabled(item.isVideo)
+                }
+            }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { state.toggleInfo() } label: { Label("Info", systemImage: "info.circle") }
@@ -557,8 +608,8 @@ struct Viewer: View {
     /// Which edge the pointer is near (-1 left, 1 right, 0 neither): shows the ‹ › buttons like Photos.
     @State private var hoverSide = 0
 
-    static let heroAnimation = Animation.spring(response: 0.38, dampingFraction: 0.86)
-    static let closeAnimation = Animation.smooth(duration: 0.32)
+    static let heroAnimation = Animation.spring(response: 0.2, dampingFraction: 0.86)
+    static let closeAnimation = Animation.smooth(duration: 0.2)
 
     var body: some View {
         if let item = state.opened {
@@ -650,9 +701,9 @@ struct Viewer: View {
         }
     }
 
-    /// Margin around the photo: 24 pt left / right, none at the top and bottom
-    /// (the photo runs from just below the toolbar buttons to the bottom of the window).
-    static let hInset: CGFloat = 24
+    /// Margin around the photo: none. The photo fills the photo area edge to edge in whichever
+    /// direction limits it (it runs from just below the toolbar buttons to the bottom of the window).
+    static let hInset: CGFloat = 0
     static let vInset: CGFloat = 0
     /// Empty band of the toolbar below its buttons (measured: buttons end at 44 pt of a 52 pt toolbar).
     static let toolbarPad: CGFloat = 8
@@ -939,6 +990,13 @@ struct FullView: View {
         return CGSize(width: img.size.width * s, height: img.size.height * s)
     }
 
+    /// How much of the fitted photo's top edge is under the toolbar. The viewer reaches up into the
+    /// toolbar's empty band (Viewer.toolbarPad), which is opaque while the info panel is open; a tall
+    /// photo starts inside it, so corner badges are moved down by this much to stay clear of it.
+    var hiddenTop: CGFloat {
+        max(0, Viewer.toolbarPad - (container.height - fitted.height) / 2)
+    }
+
     /// Keep the zoomed image covering the view: no panning past its edges.
     func clamped(_ o: CGSize) -> CGSize {
         let f = fitted
@@ -968,6 +1026,7 @@ struct FullView: View {
                     // 返回时先淡出「实况」角标，缩略图上的小图标会随交叉淡化出现
                     if let live, z <= 1, !closing {
                         LiveBadge(video: live, playing: $livePlaying)
+                            .padding(.top, hiddenTop)
                             .transition(.opacity)
                     }
                 }

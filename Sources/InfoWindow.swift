@@ -23,14 +23,14 @@ struct WindowAccessor: NSViewRepresentable {
     }
 }
 
-/// What the info window shows: the open photo, or the single selected one.
+/// What the info panel shows: the open photo, the single selected one, or else the last one shown.
 struct InfoWindowContent: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lib: Library
 
     var body: some View {
         Group {
-            if let item = state.inspected {
+            if let item = state.infoItem {
                 InfoPanel(item: item, live: lib.liveVideo(for: item), original: lib.original(of: item))
                     .id(item.id)
             } else {
