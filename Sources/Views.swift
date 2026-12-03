@@ -19,6 +19,7 @@ struct ContentView: View {
     @State private var toolbarWidth = ToolbarWidth.regular
     /// Same for the photo viewer's toolbar: compact drops the zoom slider, tight also shortens the date.
     @State private var viewerToolbarWidth = ToolbarWidth.regular
+    @State private var lastDetailSize = CGSize.zero
 
     var body: some View {
         NavigationSplitView {
@@ -56,11 +57,15 @@ struct ContentView: View {
                     .padding(20)
             }
         }
+        // 信息面板开关的那一瞬间照片区域固定宽度、靠左，不跟着中间那一帧的宽度缩放（见 AppState.setShowInfo）
+        .frame(width: state.frozenDetailWidth)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(name: "detail")
         .background(GeometryReader { g in
             Color.clear
                 .onAppear { sizeChanged(g.size) }
                 .onChange(of: g.size) { sizeChanged(g.size) }
+                .onChange(of: state.frozenDetailWidth) { if state.frozenDetailWidth == nil { sizeChanged(lastDetailSize) } }
         })
         .background(WindowAccessor { state.attach(window: $0) })
         // 工具栏挂在照片区域上（.inspector 之前）：打开信息面板时，右侧按钮停在照片区域的右上角，
@@ -80,6 +85,8 @@ struct ContentView: View {
     }
 
     func sizeChanged(_ size: CGSize) {
+        lastDetailSize = size
+        guard state.frozenDetailWidth == nil else { return }   // 面板开关中间那一帧的宽度不算，结束后再补上
         state.detailBounds = CGRect(origin: .zero, size: size)
         // 网格工具栏（标题 + 年月日分段控件 + 7 个按钮）要的位置多；单张查看的工具栏（返回、缩放滑块、日期、
         // 3 个按钮）少得多，分开算，有位置就尽量都显示

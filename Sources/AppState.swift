@@ -173,23 +173,32 @@ final class AppState: ObservableObject {
     /// How much the window was widened / moved left for the inspector, to undo it when it closes.
     private var grewBy: CGFloat = 0
     private var shiftedBy: CGFloat = 0
+    /// While the inspector opens / closes: the photo area's width, held fixed (see setShowInfo).
+    @Published private(set) var frozenDetailWidth: CGFloat?
 
     /// Show / hide info. If the window can grow by the inspector's width on this screen, it does,
     /// so the photo area keeps its size; otherwise the inspector takes space from the photos.
     func setShowInfo(_ on: Bool) {
         guard on != showInfo else { return }
         if let resize = windowResize(forInfo: on), let item = inspectorSeparator?.inspectorItem {
-            // 窗口大小要和面板出现 / 消失画在同一帧里，照片才不会动。SwiftUI 改面板是在之后的一两帧里
-            // 交给 AppKit 分栏视图做的，这时就改窗口会先画出一帧「窗口变了、面板还没变」。所以这里直接把
-            // 分栏里的面板收起 / 展开，和改窗口大小放在同一次调用里；SwiftUI 之后再设同样的值，什么也不会变。
+            // 照片区域在开关前后一样宽，但 SwiftUI 会在中间看到一帧别的宽度（面板和窗口大小总有一个先生效），
+            // 照片就会缩放一下再变回来（闪一下）。所以：
+            // 1. 打开时先加宽窗口再展开面板，关闭时先收起面板再收窄窗口：中间那一帧总是更宽，不会更窄；
+            // 2. 开关期间照片区域固定在原来的宽度、靠左（frozenDetailWidth），中间那一帧照片不动，
+            //    右边多出来的一条就是马上要出现 / 刚收起的面板的位置。
+            // 面板直接在 AppKit 分栏里收起 / 展开，SwiftUI 之后再设同样的值，什么也不会变。
             var tr = Transaction()
             tr.disablesAnimations = true
-            withTransaction(tr) { showInfo = on }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0
-                ctx.allowsImplicitAnimation = false
-                item.isCollapsed = !on
-                resize()
+            withTransaction(tr) {
+                if detailBounds.width > 0 { frozenDetailWidth = detailBounds.width }
+                showInfo = on
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if on { resize(); item.isCollapsed = false } else { item.isCollapsed = true; resize() }
+            CATransaction.commit()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in
+                withTransaction(tr) { frozenDetailWidth = nil }
             }
         } else {
             withAnimation { showInfo = on }
