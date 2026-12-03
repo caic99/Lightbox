@@ -167,7 +167,7 @@ enum MetaReader {
 // MARK: - Thumbnails with the original's metadata
 
 extension MetaReader {
-    /// Re-encodes a thumbnail from the phone as JPEG with the original's EXIF / TIFF / GPS metadata
+    /// A thumbnail from the phone as JPEG with the original's EXIF / TIFF / GPS metadata
     /// (the phone's own thumbnails carry none), so other apps see when, where and with what it was taken.
     /// `original` is the original's ImageIO property dictionary, if known; `date` fills in when it has no capture date.
     static func thumbnailJPEG(_ data: Data, original: [CFString: Any]?, date: Date?, quality: Double = 0.9) -> Data? {
@@ -201,12 +201,67 @@ extension MetaReader {
         tiff.removeValue(forKey: kCGImagePropertyTIFFTileWidth)    // HEIC 的分块大小，对 JPEG 没意义
         tiff.removeValue(forKey: kCGImagePropertyTIFFTileLength)
         props[kCGImagePropertyTIFFDictionary] = tiff
+
+        // 不重新压缩：手机给的 JPEG 原样保留，只插入一段 EXIF
+        if (CGImageSourceGetType(src) as String?) == "public.jpeg",
+           let w = pixelSize(src), let spliced = insertExif(into: data, props, width: w.0, height: w.1) { return spliced }
+
+        // 退路：解码再重新编码一次（有一点画质损失）
         props[kCGImagePropertyOrientation] = 1
         props[kCGImageDestinationLossyCompressionQuality] = quality
-
         let out = NSMutableData()
         guard let dst = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImageFromSource(dst, src, 0, props as CFDictionary)
         return CGImageDestinationFinalize(dst) ? out as Data : nil
+    }
+
+    private static func pixelSize(_ src: CGImageSource) -> (Int, Int)? {
+        let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        guard let w = p?[kCGImagePropertyPixelWidth] as? Int, let h = p?[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
+    }
+
+    /// Lets ImageIO write the EXIF block (APP1 "Exif") for `props` — by encoding a blank image of the same size —
+    /// and splices that block into `jpeg`, leaving its compressed image data untouched.
+    private static func insertExif(into jpeg: Data, _ props: [CFString: Any], width: Int, height: Int) -> Data? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let blank = ctx.makeImage() else { return nil }
+        let tmp = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(tmp, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dst, blank, props as CFDictionary)
+        guard CGImageDestinationFinalize(dst),
+              let donor = jpegSegments(tmp as Data),
+              let exif = donor.segments.first(where: isExif),
+              let target = jpegSegments(jpeg) else { return nil }
+
+        // SOI, the JFIF APP0 (if any), our EXIF, then everything else the phone wrote (minus any EXIF of its own)
+        var out = Data([0xFF, 0xD8])
+        let app0 = target.segments.filter { $0[1] == 0xE0 }
+        app0.forEach { out.append($0) }
+        out.append(exif)
+        target.segments.filter { $0[1] != 0xE0 && !isExif($0) }.forEach { out.append($0) }
+        out.append(target.rest)
+        return out
+    }
+
+    private static func isExif(_ seg: Data) -> Bool {
+        seg.count > 10 && seg[1] == 0xE1 && seg.subdata(in: 4..<10) == Data("Exif\0\0".utf8)
+    }
+
+    /// Splits a JPEG into its header segments (each starting with FF xx) and everything from the first SOS on.
+    private static func jpegSegments(_ d: Data) -> (segments: [Data], rest: Data)? {
+        let b = [UInt8](d)
+        guard b.count > 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
+        var i = 2, segs: [Data] = []
+        while i + 4 <= b.count, b[i] == 0xFF {
+            let m = b[i + 1]
+            if m == 0xDA { return (segs, Data(b[i...])) }          // start of scan: the image data
+            let len = Int(b[i + 2]) << 8 | Int(b[i + 3])
+            guard len >= 2, i + 2 + len <= b.count else { return nil }
+            segs.append(Data(b[i..<(i + 2 + len)]))
+            i += 2 + len
+        }
+        return nil
     }
 }
