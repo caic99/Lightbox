@@ -1275,9 +1275,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu?.items.forEach(Self.showImages)
     }
 
-    @available(macOS 27, *)
+    /// Sets NSMenuItem.preferredImageVisibility (macOS 27) to .visible (1) if it's still .automatic (0).
+    /// Through KVC so it also compiles with the macOS 26 SDK the release builds use.
     private static func showImages(_ item: NSMenuItem) {
-        if item.image != nil, item.preferredImageVisibility == .automatic { item.preferredImageVisibility = .visible }
+        let key = "preferredImageVisibility"
+        if item.image != nil, item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")),
+           (item.value(forKey: key) as? Int) == 0 {
+            item.setValue(1, forKey: key)
+        }
         item.submenu?.items.forEach(showImages)
     }
 }
