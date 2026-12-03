@@ -299,7 +299,7 @@ struct VisionDebugAutoOpen: ViewModifier {
 struct OpenVisionDebuggerButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("Vision Debugger…") { openWindow(id: "vision-debug") }
+        Button("Vision Debugger…", systemImage: "eye") { openWindow(id: "vision-debug") }
             .keyboardShortcut("v", modifiers: [.command, .option])
             .disabled(!Self.supported)
     }

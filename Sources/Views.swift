@@ -570,16 +570,16 @@ struct ItemMenu: View {
         if state.opened == nil {
             Button("Open") { state.open(item) }
             if !state.selectMode {
-                Button("Select") { state.beginSelecting(with: item) }
+                Button("Select", systemImage: "checkmark.circle") { state.beginSelecting(with: item) }
             }
         }
-        Button("Show Info") { _ = state.contextTargets(for: item); state.setShowInfo(true) }
+        Button("Show Info", systemImage: "info.circle") { _ = state.contextTargets(for: item); state.setShowInfo(true) }
         Divider()
-        Button("Copy") { state.copy(state.contextTargets(for: item)) }
-        Button("Share…") { state.share(state.contextTargets(for: item)) }
+        Button("Copy", systemImage: "doc.on.doc") { state.copy(state.contextTargets(for: item)) }
+        Button("Share…", systemImage: "square.and.arrow.up") { state.share(state.contextTargets(for: item)) }
         Divider()
-        Button("Save to Downloads") { state.saveToDownloads(state.contextTargets(for: item)) }
-        Button("Export…") { state.export(state.contextTargets(for: item)) }
+        Button("Save to Downloads", systemImage: "arrow.down.circle") { state.saveToDownloads(state.contextTargets(for: item)) }
+        Button("Export…", systemImage: "square.and.arrow.down.on.square") { state.export(state.contextTargets(for: item)) }
     }
 }
 
@@ -1259,6 +1259,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var library: Library?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) { library?.stop() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard #available(macOS 27, *) else { return }
+        // macOS 27 hides menu item images by default; ours are picked to be useful, so keep them visible.
+        // SwiftUI builds the menus (and context menus) itself, so mark items as they're added and when a menu opens.
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSMenu.didAddItemNotification, object: nil, queue: .main) { n in
+            guard let menu = n.object as? NSMenu, let i = n.userInfo?["NSMenuItemIndex"] as? Int, i < menu.items.count else { return }
+            Self.showImages(menu.items[i])
+        }
+        nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { n in
+            (n.object as? NSMenu)?.items.forEach(Self.showImages)
+        }
+        NSApp.mainMenu?.items.forEach(Self.showImages)
+    }
+
+    @available(macOS 27, *)
+    private static func showImages(_ item: NSMenuItem) {
+        if item.image != nil, item.preferredImageVisibility == .automatic { item.preferredImageVisibility = .visible }
+        item.submenu?.items.forEach(showImages)
+    }
 }
 
 struct LightboxApp: App {   // entry point lives in CLI.swift (Main)

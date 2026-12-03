@@ -14,26 +14,26 @@ struct AppCommands: Commands {
         // 文件
         CommandGroup(replacing: .newItem) {}
         CommandGroup(after: .newItem) {
-            Button("Export…") { state.export(state.targets) }
+            Button("Export…", systemImage: "square.and.arrow.down.on.square") { state.export(state.targets) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(state.targets.isEmpty)
-            Button("Save to Downloads") { state.saveToDownloads(state.targets) }
+            Button("Save to Downloads", systemImage: "arrow.down.circle") { state.saveToDownloads(state.targets) }
                 .keyboardShortcut("s")
                 .disabled(state.targets.isEmpty)
-            Button("Share…") { state.share(state.targets) }
+            Button("Share…", systemImage: "square.and.arrow.up") { state.share(state.targets) }
                 .disabled(state.targets.isEmpty)
         }
 
         // 编辑：拷贝 / 全选作用于照片；在文本框里时交给文本框
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { send(#selector(NSText.cut(_:))) }
+            Button("Cut", systemImage: "scissors") { send(#selector(NSText.cut(_:))) }
                 .keyboardShortcut("x")
                 .disabled(!editingText)
-            Button("Copy") {
+            Button("Copy", systemImage: "doc.on.doc") {
                 if editingText { send(#selector(NSText.copy(_:))) } else { state.copy(state.targets) }
             }
             .keyboardShortcut("c")
-            Button("Paste") { send(#selector(NSText.paste(_:))) }
+            Button("Paste", systemImage: "doc.on.clipboard") { send(#selector(NSText.paste(_:))) }
                 .keyboardShortcut("v")
                 .disabled(!editingText)
             Divider()
@@ -58,13 +58,13 @@ struct AppCommands: Commands {
             Toggle("Show HDR", isOn: Binding(get: { state.hdrEnabled }, set: { state.hdrEnabled = $0 }))
                 .disabled(!Library.screenSupportsHDR)
             Divider()
-            Button("Zoom In") { state.zoomIn() }
+            Button("Zoom In", systemImage: "plus.magnifyingglass") { state.zoomIn() }
                 .keyboardShortcut("+")
                 .disabled(state.opened == nil ? !state.canGridZoomIn : state.opened?.isVideo == true)
-            Button("Zoom Out") { state.zoomOut() }
+            Button("Zoom Out", systemImage: "minus.magnifyingglass") { state.zoomOut() }
                 .keyboardShortcut("-")
                 .disabled(state.opened == nil ? !state.canGridZoomOut : zoom.zoom <= 1)
-            Button("Zoom to Fit") { state.zoomToFit() }
+            Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { state.zoomToFit() }
                 .keyboardShortcut("0")
                 .disabled(state.opened == nil || zoom.zoom <= 1)
             Divider()
