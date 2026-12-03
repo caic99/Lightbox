@@ -6,6 +6,8 @@
 
 Browse the photos on a USB-connected iPhone without importing them — a macOS app (SwiftUI + ImageCaptureCore) and a `lightbox` command-line tool.
 
+![Lightbox 主界面 / main window](docs/screenshot.jpg)
+
 ## 安装
 
 从 [Releases](https://github.com/caic99/Lightbox/releases) 下载 `Lightbox-x.y.zip`，解压后拖进「应用程序」。App 没有公证，第一次打开时右键点它选「打开」。
