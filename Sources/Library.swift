@@ -6,6 +6,7 @@ import AppKit
 import AVKit
 import ImageCaptureCore
 import ImageIO
+import CoreImage
 import UniformTypeIdentifiers
 
 // MARK: - Model
@@ -175,10 +176,13 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
             thumbInFlight += 1
             item.file.requestThumbnailData(options: [.imageSourceThumbnailMaxPixelSize: 400]) { [weak self] data, err in
                 if Self.debug { NSLog("thumb %@ bytes=%d err=%@", item.name, data?.count ?? -1, String(describing: err)) }
-                let img = data.flatMap { Self.decode(data: $0, maxPixel: 400) }
+                let decoded = data.flatMap { Self.decode(data: $0, maxPixel: 400) }
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.thumbInFlight -= 1
+                    var img = decoded
+                    // A RAW with a camera JPEG/HEIC already gets a thumbnail in the camera's look
+                    if let i = img, item.isRAW, self.rawCompanion(of: item) == nil { img = Self.correctRAWThumbnail(i) }
                     if let img { item.thumbnail = img } else { item.thumbRequested = false }
                     self.pumpThumbs()
                 }
@@ -218,8 +222,12 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
     func prepareFull(_ item: PhotoItem, urgent: Bool) {
         if item.isVideo { download(item); return }
         if cachedFull(item) != nil || item.preparing { return }
-        guard let url = item.localURL else {
-            download(item) { [weak self] in if item.localURL != nil { self?.prepareFull(item, urgent: urgent) } }
+        // RAW+JPEG capture: show the camera's own JPEG/HEIC (its look, and far smaller to fetch than the RAW)
+        let source = rawCompanion(of: item) ?? item
+        guard let url = source.localURL else {
+            download(source) { [weak self] in
+                if source.localURL != nil { self?.prepareFull(item, urgent: urgent) } else if source !== item { item.error = source.error }
+            }
             return
         }
         item.preparing = true
@@ -278,6 +286,8 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
 
     /// maxPixel nil = original resolution. hdr = apply the HDR gain map (10-bit, ITU-R 2100 output).
     static func decode(url: URL, maxPixel: Int?, hdr: Bool = false) -> NSImage? {
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .rawImage) == true,
+           let img = developRAW(url: url, maxPixel: maxPixel) { return img }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return decode(src, maxPixel: maxPixel, hdr: hdr)
     }
@@ -293,6 +303,56 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
+
+    // MARK: RAW development
+
+    private static let rawContext = CIContext()
+
+    /// Develops a RAW file with Core Image. Apple's default development is neutral and flat (lifted blacks,
+    /// low contrast); these settings were tuned against the iPhone's own JPEG of the same shot.
+    static func developRAW(url: URL, maxPixel: Int?) -> NSImage? {
+        guard let f = CIRAWFilter(imageURL: url) else { return nil }
+        let longest = max(f.nativeSize.width, f.nativeSize.height)
+        if let maxPixel, longest > CGFloat(maxPixel) { f.scaleFactor = Float(CGFloat(maxPixel) / longest) }
+        f.boostShadowAmount = 0.5
+        f.shadowBias = 2
+        f.exposure = 0.25
+        f.localToneMapAmount = 0
+        guard let out = f.outputImage,
+              let cg = rawContext.createCGImage(out, from: out.extent, format: .RGBA8,
+                                                colorSpace: CGColorSpace(name: CGColorSpace.displayP3))
+        else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    /// The phone's thumbnail of a lone RAW is Apple's flat default development. This curve maps it close to
+    /// `developRAW`'s look (fitted on pairs of the two renderings), so the grid matches the viewer.
+    static func correctRAWThumbnail(_ img: NSImage) -> NSImage {
+        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return img }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        let px = data.bindMemory(to: UInt8.self, capacity: ctx.bytesPerRow * cg.height)
+        for y in 0..<cg.height {
+            let row = px + y * ctx.bytesPerRow
+            for x in 0..<cg.width { for c in 0..<3 { row[x * 4 + c] = rawThumbCurve[Int(row[x * 4 + c])] } }
+        }
+        guard let out = ctx.makeImage() else { return img }
+        return NSImage(cgImage: out, size: img.size)
+    }
+
+    private static let rawThumbCurve: [UInt8] = {
+        let pts: [(Double, Double)] = [(0, 0), (0.10, 0.02), (0.20, 0.11), (0.30, 0.28), (0.40, 0.46), (0.50, 0.62),
+                                       (0.60, 0.76), (0.70, 0.87), (0.80, 0.94), (0.90, 0.985), (1, 1)]
+        return (0...255).map { i in
+            let v = Double(i) / 255
+            let k = min(pts.count - 2, Int(v * 10))
+            let (x0, y0) = pts[k], (x1, y1) = pts[k + 1]
+            return UInt8((y0 + (v - x0) / (x1 - x0) * (y1 - y0)) * 255 + 0.5)
+        }
+    }()
 
     private func scheduleFlush() {
         guard !flushScheduled else { return }
@@ -323,7 +383,11 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
     private var sidecarItems: [ObjectIdentifier: PhotoItem] = [:]
     private(set) var editedOriginalIDs = Set<ObjectIdentifier>()
 
+    /// RAW id → the JPEG/HEIC the camera saved alongside it (RAW+JPEG capture)
+    private(set) var rawCompanions: [ObjectIdentifier: PhotoItem] = [:]
+
     func liveVideo(for item: PhotoItem) -> PhotoItem? { livePairs[item.id] }
+    func rawCompanion(of item: PhotoItem) -> PhotoItem? { rawCompanions[item.id] }
     func original(of item: PhotoItem) -> PhotoItem? { originals[item.id] }
 
     private func computePairs(_ all: [PhotoItem]) {
@@ -349,7 +413,12 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
             return p
         }
         var live: [ObjectIdentifier: PhotoItem] = [:], orig: [ObjectIdentifier: PhotoItem] = [:]
+        var companions: [ObjectIdentifier: PhotoItem] = [:]
         for item in all {
+            if item.isRAW {
+                let cands = (byBase[item.baseName] ?? []).filter { !$0.isVideo && !$0.isRAW }
+                if let c = cands.first(where: { $0.folder == item.folder }) { companions[item.id] = c }
+            }
             let b = item.baseName
             let unedited = b.hasPrefix("IMG_E") ? "IMG_" + b.dropFirst(5) : nil
             let o = unedited.flatMap { find($0, video: item.isVideo, near: item) }
@@ -364,6 +433,7 @@ final class Library: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICCame
         }
         livePairs = live
         originals = orig
+        rawCompanions = companions
         liveVideoIDs = Set(live.values.map(\.id))
         editedOriginalIDs = Set(orig.values.map(\.id))
     }
