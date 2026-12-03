@@ -345,6 +345,7 @@ struct PhotoGrid: View {
                         }
                     }
                 }
+                .modifier(PhotoDragContainer())
                 .padding(.horizontal, 20)
                 .padding(.top, state.grouping == .none ? 12 : 0)
                 .padding(.bottom, 20)
@@ -492,9 +493,7 @@ struct ThumbCell: View {
         .contentShape(Rectangle())
         .onTapGesture { state.click(item) }
         .contextMenu { ItemMenu(item: item) }
-        .draggable(PhoneFile(item: item, lib: lib)) {
-            if let t = item.thumbnail { Image(nsImage: t).resizable().scaledToFit().frame(width: 120, height: 120) }
-        }
+        .modifier(PhotoDragSource(item: item))
         .onAppear { lib.loadThumbnail(item) }
         .onDisappear { lib.cancelThumbnail(item); state.cellFrames[item.id] = nil; state.cellBoxes[item.id] = nil }
     }
@@ -581,10 +580,50 @@ struct ItemMenu: View {
     }
 }
 
-/// Drag a photo out of the window (to Finder, Mail, …). The original is fetched from the iPhone on drop.
-struct PhoneFile: Transferable {
+/// Dragging a selected photo carries the whole selection; each becomes its own original file (macOS 26+).
+struct PhotoDragContainer: ViewModifier {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lib: Library
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+                .dragContainer(for: PhoneFile.self) { ids in
+                    let wanted = Set(ids)
+                    let byID = Dictionary(state.visible.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                    return ids.compactMap { byID[$0].map { PhoneFile(item: $0, lib: lib) } }
+                }
+                .dragContainerSelection(state.selectedItems.map(\.id))
+        } else {
+            content
+        }
+    }
+}
+
+/// One grid cell as a drag source: part of the grid's drag container on macOS 26, a single file before that.
+struct PhotoDragSource: ViewModifier {
+    @EnvironmentObject var lib: Library
+    let item: PhotoItem
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.draggable(containerItemID: item.id)
+        } else {
+            content.draggable(PhoneFile(item: item, lib: lib)) {
+                if let t = item.thumbnail { Image(nsImage: t).resizable().scaledToFit().frame(width: 120, height: 120) }
+            }
+        }
+    }
+}
+
+/// Drag a photo out of the window (to Finder, Mail, text fields, …). The original is fetched from the iPhone on drop.
+struct PhoneFile: Transferable, Identifiable {
     let item: PhotoItem
     let lib: Library
+    var id: ObjectIdentifier { item.id }
+    /// The name without its extension: the drop side always appends the exported type's preferred extension
+    /// (IMG_1.HEIC → IMG_1.heic, IMG_2.JPG → IMG_2.jpeg). The .data fallback keeps the full name.
+    var stem: String { (item.name as NSString).deletingPathExtension }
 
     func file() async throws -> SentTransferredFile {
         let url: URL? = await withCheckedContinuation { c in
@@ -596,18 +635,25 @@ struct PhoneFile: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .heic) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { $0.item.ext == "HEIC" }
         FileRepresentation(exportedContentType: .jpeg) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { ["JPG", "JPEG"].contains($0.item.ext) }
         FileRepresentation(exportedContentType: .png) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { $0.item.ext == "PNG" }
         FileRepresentation(exportedContentType: .quickTimeMovie) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { $0.item.ext == "MOV" }
         FileRepresentation(exportedContentType: .mpeg4Movie) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { $0.item.ext == "MP4" }
         FileRepresentation(exportedContentType: .rawImage) { try await $0.file() }
+            .suggestedFileName { $0.stem }
             .exportingCondition { $0.item.ext == "DNG" }
         FileRepresentation(exportedContentType: .data) { try await $0.file() }
+            .suggestedFileName { $0.item.name }
     }
 }
 
