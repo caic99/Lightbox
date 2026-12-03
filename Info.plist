@@ -8,6 +8,8 @@
 	<string>Lightbox</string>
 	<key>CFBundleExecutable</key>
 	<string>Lightbox</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.lightbox</string>
 	<key>CFBundleLocalizations</key>
